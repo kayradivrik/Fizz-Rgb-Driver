@@ -227,8 +227,10 @@ export type TabId =
   | 'remap'
   | 'desktop'
   | 'k617_rgb'
+  | 'k617_heatmap'
   | 'k617_keys'
   | 'mouse'
+  | 'mouse_sensor'
   | 'macros'
   | 'automation'
   | 'hardware';

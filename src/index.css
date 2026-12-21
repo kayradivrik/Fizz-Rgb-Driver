@@ -5,17 +5,15 @@
 
 @layer base {
   :root {
-    --bg-canvas: #08080a;
-    --bg-chrome: #0d0d10;
-    --bg-surface: #141418;
-    --bg-surface-hover: #1b1b21;
-    --bg-well: #0b0b0e;
-    --border-hairline: rgba(255, 255, 255, 0.068);
-    --border-strong: rgba(255, 255, 255, 0.13);
+    --bg-canvas: #09090b;
+    --bg-chrome: #0c0c0e;
+    --bg-surface: #121215;
+    --bg-well: #0a0a0c;
+    --border-subtle: rgba(255, 255, 255, 0.06);
+    --border-hover: rgba(255, 255, 255, 0.11);
     --accent: #ff4d2e;
-    --accent-soft: rgba(255, 77, 46, 0.14);
     --swiper-theme-color: #ff4d2e;
-    --swiper-pagination-bullet-inactive-color: rgba(255, 255, 255, 0.25);
+    --swiper-pagination-bullet-inactive-color: rgba(255, 255, 255, 0.2);
     --swiper-pagination-bullet-inactive-opacity: 1;
   }
 
@@ -33,7 +31,7 @@
   }
 
   select option {
-    background-color: #141418;
+    background-color: #141417;
     color: #f4f4f5;
   }
 }
@@ -49,63 +47,66 @@
   -webkit-app-region: no-drag;
 }
 
-/* Subtle precision micro-dot hardware studio backdrop */
+/* Calm, dead-quiet matte obsidian workspace (zero noisy dot-grids or neon blobs) */
 .studio-canvas {
-  background-color: #08080a;
-  background-image:
-    radial-gradient(circle at 82% -10%, rgba(255, 77, 46, 0.055), transparent 40%),
-    radial-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
+  background-color: #09090b;
 }
 
-/* Modern obsidian hardware panel with subtle specular rim */
+/* Refined architectural flat-elevated surface */
 .hw-panel {
-  background: linear-gradient(180deg, rgba(24, 24, 29, 0.92) 0%, rgba(16, 16, 20, 0.96) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.072);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055),
-    0 12px 32px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(12px);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  background: #111114;
+  border: 1px solid rgba(255, 255, 255, 0.062);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  transition: border-color 0.18s ease;
 }
 
 .hw-panel:hover {
-  border-color: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.095);
 }
 
 .hw-well {
-  background: rgba(10, 10, 13, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.055);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+  background: #0a0a0c;
+  border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .hw-label {
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
   color: #71717a;
 }
 
-/* Custom sleek Swiper pagination & slides */
+/* Realistic anodized PBT keycap dish */
+.k617-keycap {
+  background: linear-gradient(180deg, #1b1b20 0%, #141418 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 2px 4px rgba(0, 0, 0, 0.65);
+}
+.k617-keycap:hover {
+  background: linear-gradient(180deg, #222228 0%, #18181d 100%);
+}
+
+/* Sleek Swiper pagination */
 .studio-swiper {
-  padding-bottom: 26px !important;
+  padding-bottom: 24px !important;
 }
 .studio-swiper .swiper-pagination {
   bottom: 0px !important;
 }
 .studio-swiper .swiper-pagination-bullet {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   transition: width 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s ease;
 }
 .studio-swiper .swiper-pagination-bullet-active {
-  width: 22px;
+  width: 20px;
   background: #ff4d2e;
 }
 
-/* Minimal dark scrollbar */
+/* Quiet scrollbar */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -114,11 +115,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.09);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.18);
 }
 
 /* Precision machined fader slider */
@@ -126,7 +127,7 @@ input[type="range"].hw-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 22px;
+  height: 20px;
   background: transparent;
   cursor: pointer;
 }
@@ -134,7 +135,7 @@ input[type="range"].hw-slider:focus {
   outline: none;
 }
 input[type="range"].hw-slider::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 3.5px;
   border-radius: 9999px;
   background: linear-gradient(
     to right,
@@ -147,32 +148,30 @@ input[type="range"].hw-slider::-webkit-slider-runnable-track {
 input[type="range"].hw-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
+  width: 13px;
+  height: 13px;
+  margin-top: -4.75px;
   border-radius: 9999px;
   background: #fafafa;
-  border: 2px solid #08080a;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.2);
-  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.12s ease;
+  border: 2px solid #09090b;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  transition: transform 0.12s ease;
 }
 input[type="range"].hw-slider:hover::-webkit-slider-thumb {
   transform: scale(1.16);
-  background: #ffffff;
 }
 input[type="range"].hw-slider:active::-webkit-slider-thumb {
   transform: scale(1.06);
-  box-shadow: 0 0 0 4px rgba(255, 77, 46, 0.24);
+  box-shadow: 0 0 0 4px rgba(255, 77, 46, 0.22);
 }
 
-/* Precision Gamepad UI Navigation Focus Ring */
+/* Gamepad UI Navigation Focus Ring */
 [data-gp-focus="true"] {
   outline: 2px solid #ff4d2e !important;
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(255, 77, 46, 0.18) !important;
+  box-shadow: 0 0 0 4px rgba(255, 77, 46, 0.15) !important;
   position: relative;
   z-index: 10;
-  transition: outline-color 0.12s ease, box-shadow 0.12s ease;
 }
 input[type="range"][data-gp-focus="true"] {
   border-radius: 8px;

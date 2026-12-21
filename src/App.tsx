@@ -15,6 +15,8 @@ import {
   Command,
   Mouse,
   Workflow,
+  Flame,
+  Activity,
 } from 'lucide-react';
 import {
   AppConfig,
@@ -42,38 +44,39 @@ import { AutomationTab } from './components/AutomationTab';
 import { DeviceShowcaseSwiper } from './components/DeviceShowcaseSwiper';
 import { useGamepadNav } from './hooks/useGamepadNav';
 
-const NAV_GROUPS: { title: string; items: { id: TabId; label: string; icon: any }[] }[] = [
-  {
-    title: 'SHOOTER III',
-    items: [
-      { id: 'tester', label: 'Genel Bakış', icon: Gamepad2 },
-      { id: 'tuning', label: 'Stick & Tetik', icon: SlidersHorizontal },
-      { id: 'remap', label: 'Tuş Atama', icon: Keyboard },
-      { id: 'desktop', label: 'PC Kontrol', icon: Monitor },
-    ],
-  },
-  {
-    title: 'REDRAGON K617',
-    items: [
-      { id: 'k617_rgb', label: 'RGB & Isı Haritası', icon: Sparkles },
-      { id: 'k617_keys', label: 'Klavye Makroları', icon: Command },
-    ],
-  },
-  {
-    title: 'RAZER VIPER V3',
-    items: [{ id: 'mouse', label: 'Fare & Polling', icon: Mouse }],
-  },
-  {
-    title: 'STÜDYO',
-    items: [
-      { id: 'macros', label: 'Makro Editörü', icon: Layers },
-      { id: 'automation', label: 'Otomasyon & Sistem', icon: Workflow },
-      { id: 'hardware', label: 'Donanım', icon: Cpu },
-    ],
-  },
-];
+type DeviceSpace = 'shooter3' | 'k617' | 'viper' | 'studio';
 
-const ALL_TABS: TabId[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+const SPACE_NAV: Record<DeviceSpace, { id: TabId; label: string; icon: any }[]> = {
+  shooter3: [
+    { id: 'tester', label: 'Canlı Monitör', icon: Gamepad2 },
+    { id: 'tuning', label: 'Stick & Tetik', icon: SlidersHorizontal },
+    { id: 'remap', label: 'Tuş Atama', icon: Keyboard },
+    { id: 'desktop', label: 'PC Kontrol', icon: Monitor },
+  ],
+  k617: [
+    { id: 'k617_rgb', label: 'Aydınlatma & Profil', icon: Sparkles },
+    { id: 'k617_heatmap', label: 'Isı Haritası & WPM', icon: Flame },
+    { id: 'k617_keys', label: 'Makro Kısayolları', icon: Command },
+  ],
+  viper: [
+    { id: 'mouse', label: 'Tuşlar & Bas-Konuş', icon: Mouse },
+    { id: 'mouse_sensor', label: 'Sensör & DPI Testi', icon: Activity },
+  ],
+  studio: [
+    { id: 'macros', label: 'Makro Editörü', icon: Layers },
+    { id: 'automation', label: 'Otomasyon & Sistem', icon: Workflow },
+    { id: 'hardware', label: 'Cihaz Özeti', icon: Cpu },
+  ],
+};
+
+const ALL_TABS: TabId[] = Object.values(SPACE_NAV).flatMap((list) => list.map((i) => i.id));
+
+function tabToSpace(tab: TabId): DeviceSpace {
+  for (const [sp, items] of Object.entries(SPACE_NAV) as [DeviceSpace, { id: TabId }[]][]) {
+    if (items.some((i) => i.id === tab)) return sp;
+  }
+  return 'shooter3';
+}
 
 function hydrateConfig(raw: Partial<AppConfig> | null | undefined): AppConfig {
   if (!raw || !raw.profiles || raw.profiles.length === 0) return DEFAULT_CONFIG;
@@ -99,7 +102,7 @@ export default function App() {
   const [selectedSlot, setSelectedSlot] = useState(-1);
   const [foregroundExe, setForegroundExe] = useState('');
 
-  // Live Keyboard Heatmap + WPM/APM tracking
+  // Live Keyboard Heatmap + WPM/APM
   const [keyCounts, setKeyCounts] = useState<number[]>(() => Array(61).fill(0));
   const [totalKeystrokes, setTotalKeystrokes] = useState(0);
   const [wpm, setWpm] = useState(0);
@@ -114,6 +117,8 @@ export default function App() {
   const configRef = useRef<AppConfig>(config);
   configRef.current = config;
   const lastAutoRuleRef = useRef<string>('');
+
+  const activeSpace = tabToSpace(tab);
 
   const sendCommand = useCallback((cmd: string) => {
     window.shooter3?.sendCommand(cmd);
@@ -159,9 +164,7 @@ export default function App() {
         sendCommand(
           `BIND ${idx} ${b.actionType} ${b.vk1} ${b.vk2} ${b.vk3} ${b.turboHz} ${b.turboToggle ? 1 : 0} ${b.macroId}`
         );
-        if (b.actionType === 5 && b.launchTarget) {
-          sendCommand(`LAUNCH ${idx} ${b.launchTarget}`);
-        }
+        if (b.actionType === 5 && b.launchTarget) sendCommand(`LAUNCH ${idx} ${b.launchTarget}`);
       }
 
       const d = cfg.desktop;
@@ -173,9 +176,7 @@ export default function App() {
       const [r1, g1, b1] = hexToRgb(k.primaryColor);
       const [r2, g2, b2] = hexToRgb(k.secondaryColor);
       const [r3, g3, b3] = hexToRgb(k.tertiaryColor);
-      if (k.mode === 2) {
-        sendCommand(`KBD_PERKEY ${encodePerKeyHex(k.perKey)}`);
-      }
+      if (k.mode === 2) sendCommand(`KBD_PERKEY ${encodePerKeyHex(k.perKey)}`);
       sendCommand(`KBD_AUDIO_SENS ${(k.audioSensitivity ?? 1.5).toFixed(2)}`);
       sendCommand(
         `KBD_MODE ${k.mode} ${k.brightness} ${k.speed.toFixed(2)} ${k.direction} ${r1} ${g1} ${b1} ${r2} ${g2} ${b2} ${r3} ${g3} ${b3} ${k.targetFps} ${k.idleMinutes}`
@@ -188,9 +189,7 @@ export default function App() {
         sendCommand(
           `KBD_BIND ${idx} ${kb.triggerVk} ${modMask} ${kb.actionType} ${kb.vk1} ${kb.vk2} ${kb.vk3} ${kb.turboHz} ${kb.macroId}`
         );
-        if (kb.actionType === 5 && kb.launchTarget) {
-          sendCommand(`KBD_LAUNCH ${idx} ${kb.launchTarget}`);
-        }
+        if (kb.actionType === 5 && kb.launchTarget) sendCommand(`KBD_LAUNCH ${idx} ${kb.launchTarget}`);
       });
 
       sendCommand('MOUSE_CLEAR_BINDS');
@@ -198,9 +197,7 @@ export default function App() {
         const slot = Number(slotKey);
         if (Number.isNaN(slot) || slot < 0 || slot > 2 || mb.actionType === 0) continue;
         sendCommand(`MOUSE_BIND ${slot} ${mb.actionType} ${mb.vk1} ${mb.vk2} ${mb.vk3} ${mb.macroId}`);
-        if (mb.actionType === 5 && mb.launchTarget) {
-          sendCommand(`MOUSE_LAUNCH ${slot} ${mb.launchTarget}`);
-        }
+        if (mb.actionType === 5 && mb.launchTarget) sendCommand(`MOUSE_LAUNCH ${slot} ${mb.launchTarget}`);
       }
     },
     [sendCommand]
@@ -236,27 +233,23 @@ export default function App() {
     };
   }, [syncEngine]);
 
-  // Periodic WPM / APM decay timer
   useEffect(() => {
     const id = window.setInterval(() => {
       const now = Date.now();
       strokeTimesRef.current = strokeTimesRef.current.filter((t) => now - t <= 15000);
       const count15 = strokeTimesRef.current.length;
-      const curApm = count15 * 4;
       const curWpm = Math.round((count15 / 5) * 4);
-      setApm(curApm);
+      setApm(count15 * 4);
       setWpm(curWpm);
       setPeakWpm((p) => (curWpm > p ? curWpm : p));
     }, 500);
     return () => window.clearInterval(id);
   }, []);
 
-  // Subscribe to native engine stream (State, Desktop Toggle, Macro Loops, Foreground Auto-Profile)
   useEffect(() => {
     const unsub = window.shooter3?.onEngineMessage((msg) => {
       if (msg?.type === 'state') {
         setState(msg);
-        // Track K617 keystrokes for global Heatmap & WPM
         if (msg.kbd) {
           const lo = msg.kbd.pressedLo >>> 0;
           const hi = msg.kbd.pressedHi >>> 0;
@@ -282,10 +275,7 @@ export default function App() {
         }
       } else if (msg?.type === 'desktop_toggle') {
         const en = Boolean(msg.enabled);
-        setConfig((prev) => ({
-          ...prev,
-          desktop: { ...prev.desktop, enabled: en },
-        }));
+        setConfig((prev) => ({ ...prev, desktop: { ...prev.desktop, enabled: en } }));
         notifyOsd(
           en ? 'PC Kontrol Modu · AÇIK' : 'PC Kontrol Modu · KAPALI',
           en ? 'Sol Stick = Fare · A/B = Tık' : 'Standart kontrolcü moduna dönüldü',
@@ -336,10 +326,7 @@ export default function App() {
     });
 
     const unsubTray = window.shooter3?.onTrayToggleDesktop(() => {
-      updateConfig((prev) => ({
-        ...prev,
-        desktop: { ...prev.desktop, enabled: !prev.desktop.enabled },
-      }));
+      updateConfig((prev) => ({ ...prev, desktop: { ...prev.desktop, enabled: !prev.desktop.enabled } }));
     });
 
     return () => {
@@ -348,11 +335,24 @@ export default function App() {
     };
   }, [notifyOsd, updateConfig]);
 
+  // GSAP Clean Subtle Panel Entrance
+  useEffect(() => {
+    if (!configLoaded || !viewWrapRef.current) return;
+    const ctx = gsap.context(() => {
+      const panels = viewWrapRef.current?.querySelectorAll('.hw-panel');
+      if (panels && panels.length > 0) {
+        gsap.fromTo(
+          panels,
+          { y: 10, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.3, stagger: 0.035, ease: 'power3.out', clearProps: 'transform,opacity' }
+        );
+      }
+    }, viewWrapRef);
+    return () => ctx.revert();
+  }, [tab, configLoaded]);
+
   const handleUpdateProfile = (updated: Profile) => {
-    updateConfig((prev) => ({
-      ...prev,
-      profiles: prev.profiles.map((p) => (p.id === updated.id ? updated : p)),
-    }));
+    updateConfig((prev) => ({ ...prev, profiles: prev.profiles.map((p) => (p.id === updated.id ? updated : p)) }));
   };
 
   const handleCreateProfile = () => {
@@ -365,25 +365,13 @@ export default function App() {
       tuning: { ...DEFAULT_TUNING },
       bindings: {},
     };
-    updateConfig((prev) => ({
-      ...prev,
-      activeProfileId: id,
-      profiles: [...prev.profiles, created],
-    }));
+    updateConfig((prev) => ({ ...prev, activeProfileId: id, profiles: [...prev.profiles, created] }));
   };
 
   const handleDuplicateProfile = (source: Profile) => {
     const id = `profile-${Date.now()}`;
-    const copy: Profile = {
-      ...JSON.parse(JSON.stringify(source)),
-      id,
-      name: `${source.name} (Kopya)`,
-    };
-    updateConfig((prev) => ({
-      ...prev,
-      activeProfileId: id,
-      profiles: [...prev.profiles, copy],
-    }));
+    const copy: Profile = { ...JSON.parse(JSON.stringify(source)), id, name: `${source.name} (Kopya)` };
+    updateConfig((prev) => ({ ...prev, activeProfileId: id, profiles: [...prev.profiles, copy] }));
   };
 
   const handleDeleteProfile = (id: string) => {
@@ -420,85 +408,63 @@ export default function App() {
     containerRef: mainRef,
   });
 
-  // GSAP Smooth Tab & Staggered Hardware Panel Choreography
-  useEffect(() => {
-    if (!configLoaded || !viewWrapRef.current) return;
-    const ctx = gsap.context(() => {
-      const panels = viewWrapRef.current?.querySelectorAll('.hw-panel');
-      if (panels && panels.length > 0) {
-        gsap.fromTo(
-          panels,
-          { y: 12, opacity: 0 },
-          {
-            y: 0,
-            opacity: 1,
-            duration: 0.36,
-            stagger: 0.042,
-            ease: 'power3.out',
-            clearProps: 'transform,opacity',
-          }
-        );
-      }
-    }, viewWrapRef);
-    return () => ctx.revert();
-  }, [tab, configLoaded]);
-
   const connected = state?.connected ?? false;
   const kbdFound = state?.kbd?.found ?? false;
   const mouseFound = state?.mouse?.found ?? false;
-  const pollingHz = Math.round(state?.polling.hz ?? 0);
+
+  const TOP_SPACES: { id: DeviceSpace; label: string; firstTab: TabId; online: boolean }[] = [
+    { id: 'shooter3', label: 'Shooter III', firstTab: 'tester', online: connected },
+    { id: 'k617', label: 'K617 Fizz', firstTab: 'k617_rgb', online: kbdFound },
+    { id: 'viper', label: 'Viper V3', firstTab: 'mouse', online: mouseFound },
+    { id: 'studio', label: 'Stüdyo', firstTab: 'macros', online: true },
+  ];
+
+  const currentNavItems = SPACE_NAV[activeSpace];
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#0A0A0B] text-[#F4F4F5] overflow-hidden">
-      {/* Triple-Device Top Titlebar */}
-      <header className="h-11 bg-[#0E0E10] border-b border-white/[0.06] flex items-center justify-between px-4 shrink-0 drag-region">
-        <div className="flex items-center gap-3">
-          <span className="w-2 h-2 rounded-full bg-[#FF4D2E]" />
-          <div className="flex items-baseline gap-2">
-            <span className="text-[12px] font-bold tracking-[0.14em] uppercase text-white">GEAR STUDIO</span>
-            <span className="hidden md:inline text-[10px] font-mono tracking-wider text-zinc-500">
-              SHOOTER III · K617 · VIPER V3
-            </span>
+    <div className="h-screen w-screen flex flex-col bg-[#09090b] text-[#F4F4F5] overflow-hidden">
+      {/* Ultra-Clean Top Chrome with Centered 4-Space Hardware Dock */}
+      <header className="h-12 bg-[#0c0c0e] border-b border-white/[0.06] grid grid-cols-3 items-center px-4 shrink-0 drag-region">
+        {/* Left: Quiet Wordmark */}
+        <div className="flex items-center gap-2.5">
+          <span className="text-[12px] font-bold tracking-[0.16em] uppercase text-zinc-100">GEAR STUDIO</span>
+        </div>
+
+        {/* Center: Clean 4-Device Switcher */}
+        <div className="flex items-center justify-center no-drag">
+          <div className="inline-flex items-center p-1 rounded-xl bg-[#070709] border border-white/[0.06] gap-0.5">
+            {TOP_SPACES.map((sp) => {
+              const active = activeSpace === sp.id;
+              return (
+                <button
+                  key={sp.id}
+                  onClick={() => setTab(sp.firstTab)}
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-[12px] font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-[#1c1c22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                      : 'text-zinc-500 hover:text-zinc-200'
+                  }`}
+                >
+                  {sp.id !== 'studio' && (
+                    <span className={`w-1.5 h-1.5 rounded-full ${sp.online ? 'bg-emerald-400' : 'bg-zinc-700'}`} />
+                  )}
+                  <span>{sp.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 no-drag">
-          <button
-            onClick={() => setTab('tester')}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#141417] hover:bg-[#1a1a1f] border border-white/[0.06] text-[11px] cursor-pointer transition"
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-            <span className="text-zinc-300 font-medium">WGP13S</span>
-            {connected && <span className="font-mono tnum text-zinc-500">{pollingHz}Hz</span>}
-          </button>
-
-          <button
-            onClick={() => setTab('k617_rgb')}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#141417] hover:bg-[#1a1a1f] border border-white/[0.06] text-[11px] cursor-pointer transition"
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${kbdFound ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-            <span className="text-zinc-300 font-medium">K617</span>
-          </button>
-
-          <button
-            onClick={() => setTab('mouse')}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#141417] hover:bg-[#1a1a1f] border border-white/[0.06] text-[11px] cursor-pointer transition"
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${mouseFound ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-            <span className="text-zinc-300 font-medium">VIPER V3</span>
-          </button>
-
+        {/* Right: PC Mode + Window Controls */}
+        <div className="flex items-center justify-end gap-2 no-drag">
           <button
             onClick={() =>
-              updateConfig((prev) => ({
-                ...prev,
-                desktop: { ...prev.desktop, enabled: !prev.desktop.enabled },
-              }))
+              updateConfig((prev) => ({ ...prev, desktop: { ...prev.desktop, enabled: !prev.desktop.enabled } }))
             }
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition cursor-pointer ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
               config.desktop.enabled
                 ? 'bg-[#FF4D2E] border-[#FF4D2E] text-black font-semibold'
-                : 'bg-[#141417] border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+                : 'bg-transparent border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/15'
             }`}
           >
             PC Modu
@@ -530,95 +496,125 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Workspace */}
+      {/* Main Body */}
       <div className="flex flex-1 min-h-0">
-        {/* Triple-Device Sidebar */}
-        <aside className="w-[216px] bg-[#0E0E10] border-r border-white/[0.06] flex flex-col justify-between p-3.5 shrink-0 overflow-y-auto">
-          <div className="space-y-4">
-            <div>
-              <span className="hw-label block px-1 mb-1.5">KOL PROFİLİ</span>
-              <div className="relative">
-                <select
-                  value={activeProfile.id}
-                  onChange={(e) => updateConfig((prev) => ({ ...prev, activeProfileId: e.target.value }))}
-                  className="w-full appearance-none bg-[#151519] hover:bg-[#1a1a20] border border-white/[0.08] rounded-lg pl-3 pr-8 py-1.5 text-[12px] font-medium text-zinc-100 focus:outline-none focus:border-white/25 cursor-pointer transition"
-                >
-                  {config.profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-              </div>
+        {/* Calm Contextual Left Rail (Only 2-4 items for active device!) */}
+        <aside className="w-[208px] bg-[#0c0c0e] border-r border-white/[0.06] flex flex-col justify-between p-4 shrink-0">
+          <div className="space-y-5">
+            {/* Active Device Miniature Card */}
+            <div className="rounded-xl bg-[#111114] border border-white/[0.06] p-3">
+              {activeSpace === 'shooter3' && (
+                <div className="flex items-center gap-3">
+                  <img src="./assets/fantech-shooter3.png" alt="Shooter III" className="w-11 h-11 object-contain shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-white truncate">Shooter III</div>
+                    <div className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                      {connected ? `2.4GHz · ${state?.hw.fw || 'XInput'}` : 'Bağlı Değil'}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {activeSpace === 'k617' && (
+                <div className="flex items-center gap-3">
+                  <div
+                    className="w-11 h-11 rounded-lg bg-[#09090b] border border-white/[0.08] flex items-center justify-center shrink-0"
+                    style={{ boxShadow: `inset 0 -2px 0 ${config.k617Rgb.primaryColor}` }}
+                  >
+                    <Keyboard className="w-5 h-5 text-zinc-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-white truncate">K617 Fizz</div>
+                    <div className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                      {kbdFound ? `USB · ${state?.kbd?.fw}` : 'Bekleniyor'}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {activeSpace === 'viper' && (
+                <div className="flex items-center gap-3">
+                  <img src="./assets/viper-v3-hyperspeed.png" alt="Viper V3" className="w-11 h-11 object-contain shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-white truncate">Viper V3</div>
+                    <div className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                      {mouseFound ? `HyperSpeed · ${state?.mouse?.fw}` : 'Raw Input'}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {activeSpace === 'studio' && (
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-lg bg-[#09090b] border border-white/[0.08] flex items-center justify-center shrink-0">
+                    <Cpu className="w-5 h-5 text-zinc-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-white truncate">Gear Studio</div>
+                    <div className="text-[10px] font-mono text-zinc-500 mt-0.5">3 Cihaz · 1000Hz</div>
+                  </div>
+                </div>
+              )}
             </div>
 
-            <nav className="space-y-3.5">
-              {NAV_GROUPS.map((group) => (
-                <div key={group.title} className="space-y-0.5">
-                  <span className="hw-label block px-2 mb-1">{group.title}</span>
-                  {group.items.map(({ id, label, icon: Icon }) => {
-                    const active = tab === id;
-                    return (
-                      <button
-                        key={id}
-                        onClick={() => setTab(id)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer relative ${
-                          active
-                            ? 'bg-[#1a1a1f] text-white'
-                            : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.03]'
-                        }`}
-                      >
-                        {active && (
-                          <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-[#FF4D2E]" />
-                        )}
-                        <Icon className={`w-4 h-4 ${active ? 'text-white' : 'text-zinc-600'}`} />
-                        <span>{label}</span>
-                      </button>
-                    );
-                  })}
+            {/* Profile Picker (Contextual for Shooter III) */}
+            {activeSpace === 'shooter3' && (
+              <div>
+                <span className="hw-label block px-1 mb-1.5">AKTİF PROFİL</span>
+                <div className="relative">
+                  <select
+                    value={activeProfile.id}
+                    onChange={(e) => updateConfig((prev) => ({ ...prev, activeProfileId: e.target.value }))}
+                    className="w-full appearance-none bg-[#111114] hover:bg-[#17171c] border border-white/[0.08] rounded-lg pl-3 pr-8 py-2 text-[12px] font-medium text-zinc-100 focus:outline-none focus:border-white/25 cursor-pointer transition"
+                  >
+                    {config.profiles.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-zinc-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
                 </div>
-              ))}
+              </div>
+            )}
+
+            {/* Calm Contextual Navigation (2-4 items max!) */}
+            <nav className="space-y-1">
+              {currentNavItems.map(({ id, label, icon: Icon }) => {
+                const active = tab === id;
+                return (
+                  <button
+                    key={id}
+                    onClick={() => setTab(id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition cursor-pointer relative ${
+                      active
+                        ? 'bg-[#17171c] text-white'
+                        : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.03]'
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-full bg-[#FF4D2E]" />
+                    )}
+                    <Icon className={`w-4 h-4 ${active ? 'text-white' : 'text-zinc-600'}`} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
             </nav>
           </div>
 
-          <div className="pt-3 mt-3 border-t border-white/[0.06] space-y-1.5 text-[11px]">
-            <div className="flex items-center justify-between text-zinc-500">
-              <span>WPM / APM</span>
-              <span className="font-mono tnum text-zinc-300">
-                {wpm} / {apm}
-              </span>
-            </div>
-            <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.05]">
-              <span className="text-[10px] font-mono text-zinc-600">BACK+START</span>
-              <button
-                onClick={() => window.shooter3?.quit()}
-                className="text-[11px] text-zinc-500 hover:text-white transition cursor-pointer"
-              >
-                Çıkış
-              </button>
-            </div>
+          <div className="pt-3 border-t border-white/[0.05] flex items-center justify-between text-[11px] text-zinc-600">
+            <span className="font-mono">v4.1</span>
+            <button onClick={() => window.shooter3?.quit()} className="hover:text-zinc-200 transition cursor-pointer">
+              Çıkış
+            </button>
           </div>
         </aside>
 
-        {/* Scrollable Content */}
-        <main ref={mainRef} className="flex-1 overflow-y-auto px-7 py-6 studio-canvas">
-          <div ref={viewWrapRef} className="max-w-[1180px] mx-auto">
+        {/* Spacious Main Canvas */}
+        <main ref={mainRef} className="flex-1 overflow-y-auto px-8 py-7 studio-canvas">
+          <div ref={viewWrapRef} className="max-w-[1120px] mx-auto">
             {!configLoaded ? (
               <div className="h-64 flex items-center justify-center text-[13px] text-zinc-500">Başlatılıyor...</div>
             ) : (
               <>
                 {tab === 'tester' && (
-                  <div className="space-y-5">
-                    <DeviceShowcaseSwiper
-                      state={state}
-                      k617Rgb={config.k617Rgb}
-                      activeProfileName={activeProfile.name}
-                      wpm={wpm}
-                      onNavigate={setTab}
-                    />
-                    <LiveTesterTab state={state} tuning={activeProfile.tuning} sendCommand={sendCommand} />
-                  </div>
+                  <LiveTesterTab state={state} tuning={activeProfile.tuning} sendCommand={sendCommand} />
                 )}
                 {tab === 'tuning' && (
                   <TuningTab
@@ -647,11 +643,12 @@ export default function App() {
                     onOpenQuickLaunch={(target) => window.shooter3?.openExternal(target)}
                   />
                 )}
-                {tab === 'k617_rgb' && (
+                {(tab === 'k617_rgb' || tab === 'k617_heatmap') && (
                   <K617RgbTab
                     state={state}
                     rgb={config.k617Rgb}
                     onChange={(k617Rgb: K617RgbSettings) => updateConfig((prev) => ({ ...prev, k617Rgb }))}
+                    viewMode={tab === 'k617_heatmap' ? 'heatmap' : 'rgb'}
                     keyCounts={keyCounts}
                     totalKeystrokes={totalKeystrokes}
                     wpm={wpm}
@@ -675,9 +672,10 @@ export default function App() {
                     onStopAllMacros={() => sendCommand('STOP_MACROS')}
                   />
                 )}
-                {tab === 'mouse' && (
+                {(tab === 'mouse' || tab === 'mouse_sensor') && (
                   <MouseTab
                     state={state}
+                    viewMode={tab === 'mouse_sensor' ? 'sensor' : 'remap'}
                     mouseBinds={config.mouseBinds}
                     macros={config.macros}
                     onChangeMouseBinds={(mouseBinds: Record<number, MouseButtonBind>) =>
@@ -710,7 +708,16 @@ export default function App() {
                   />
                 )}
                 {tab === 'hardware' && (
-                  <HardwareTab state={state} selectedSlot={selectedSlot} onSelectSlot={handleSelectSlot} />
+                  <div className="space-y-6">
+                    <DeviceShowcaseSwiper
+                      state={state}
+                      k617Rgb={config.k617Rgb}
+                      activeProfileName={activeProfile.name}
+                      wpm={wpm}
+                      onNavigate={setTab}
+                    />
+                    <HardwareTab state={state} selectedSlot={selectedSlot} onSelectSlot={handleSelectSlot} />
+                  </div>
                 )}
               </>
             )}
@@ -718,54 +725,47 @@ export default function App() {
         </main>
       </div>
 
-      {/* Console Bottom Controller Hint Bar */}
-      <footer className="h-8 bg-[#0E0E10] border-t border-white/[0.06] px-4 flex items-center justify-between text-[11px] text-zinc-500 shrink-0">
-        <div className="flex items-center gap-4 overflow-hidden">
+      {/* Ultra-Quiet Bottom Status Bar */}
+      <footer className="h-7 bg-[#0c0c0e] border-t border-white/[0.05] px-4 flex items-center justify-between text-[11px] shrink-0">
+        <div
+          className={`flex items-center gap-3.5 transition-opacity duration-200 ${
+            navActive ? 'opacity-100 text-zinc-300' : 'opacity-55 text-zinc-500'
+          }`}
+        >
           {config.desktop.enabled ? (
-            <span className="text-[#FF4D2E] font-medium">
-              PC Kontrol Modu aktif — Menü navigasyonu duraklatıldı (BACK+START ile kapat)
-            </span>
+            <span className="text-[#FF4D2E] font-medium">PC Kontrol Modu aktif · BACK+START ile kapat</span>
           ) : (
             <>
-              <span className="flex items-center gap-1.5 shrink-0">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/[0.07] text-zinc-200 font-mono text-[10px]">LB/RB</kbd>
+              <span className="flex items-center gap-1">
+                <kbd className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[9.5px] text-zinc-300">LB/RB</kbd>
                 Sekme
               </span>
-              <span className="flex items-center gap-1.5 shrink-0">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/[0.07] text-zinc-200 font-mono text-[10px]">D-Pad</kbd>
+              <span className="flex items-center gap-1">
+                <kbd className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[9.5px] text-zinc-300">D-Pad</kbd>
                 Gezin
               </span>
-              <span className="flex items-center gap-1.5 shrink-0">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/[0.07] text-zinc-200 font-mono text-[10px]">A</kbd>
-                {focusedType === 'select' ? 'Değiştir' : 'Seç'}
+              <span className="flex items-center gap-1">
+                <kbd className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[9.5px] text-zinc-300">A</kbd>
+                Seç
               </span>
               {focusedType === 'slider' && (
-                <span className="flex items-center gap-1.5 shrink-0 text-zinc-200">
-                  <kbd className="px-1.5 py-0.5 rounded bg-[#FF4D2E] text-black font-mono font-bold text-[10px]">← / →</kbd>
-                  Değer Ayarla (RT = Hızlı)
+                <span className="text-white">
+                  <kbd className="px-1 py-0.5 rounded bg-[#FF4D2E] text-black font-mono font-bold text-[9.5px] mr-1">←/→</kbd>
+                  Değer
                 </span>
               )}
-              <span className="hidden md:flex items-center gap-1.5 shrink-0">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/[0.07] text-zinc-200 font-mono text-[10px]">Sağ Stick</kbd>
-                Kaydır
-              </span>
-              <span className="hidden lg:flex items-center gap-1.5 shrink-0">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/[0.07] text-zinc-200 font-mono text-[10px]">Y</kbd>
+              <span className="hidden md:flex items-center gap-1">
+                <kbd className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[9.5px] text-zinc-300">Y</kbd>
                 Profil
-              </span>
-              <span className="hidden lg:flex items-center gap-1.5 shrink-0">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/[0.07] text-zinc-200 font-mono text-[10px]">B</kbd>
-                Geri
               </span>
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className={`w-1.5 h-1.5 rounded-full ${navActive ? 'bg-[#FF4D2E]' : connected ? 'bg-zinc-600' : 'bg-zinc-800'}`} />
-          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-            {navActive ? 'KOL NAVİGASYONU' : 'HAZIR'}
-          </span>
+        <div className="flex items-center gap-3 text-[10.5px] font-mono tnum text-zinc-500">
+          <span>{wpm} WPM</span>
+          <span className="text-zinc-700">·</span>
+          <span>1000 Hz</span>
         </div>
       </footer>
     </div>
