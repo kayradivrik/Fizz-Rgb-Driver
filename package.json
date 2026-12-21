@@ -1,15 +1,71 @@
 {
   "name": "fantech-shooter3-studio",
-  "version": "1.0.0",
-  "description": "Fantech Shooter III (WGP13S) Companion App — Live Tester, Hall-Effect Circularity, Tuning, Remapping, Macros & PC Control",
+  "version": "5.0.0",
+  "author": "Kayra Divrik",
+  "description": "Gear Studio — Unified Companion for Fantech Shooter III, Redragon K617 Fizz, Razer Viper V3 HyperSpeed & PC Hardware Monitor",
   "main": "electron/main.cjs",
   "scripts": {
-    "build:native": "gcc -O2 -Wall -o native/shooter3-engine.exe native/engine.c -lwinmm -luser32 -lshell32 -lhid -lsetupapi -lole32 -luuid -lgdi32 -lm",
+    "build:native": "gcc -O2 -Wall -o native/shooter3-engine.exe native/engine.c -lwinmm -luser32 -lshell32 -lhid -lsetupapi -lole32 -luuid -lgdi32 -lm && gcc -O2 -Wall -o native/mixer.exe native/mixer.c -lole32 -luuid",
     "dev:vite": "vite",
     "dev": "concurrently -k \"npm run dev:vite\" \"wait-on http://localhost:5173 && node scripts/launch.cjs\"",
     "build:web": "vite build",
     "build": "npm run build:native && npm run build:web",
+    "pack:exe": "npm run build && electron-builder --win --config.win.signAndEditExecutable=false",
+    "pack:portable": "npm run build:web && electron-builder --win portable --config.win.signAndEditExecutable=false",
     "start": "node scripts/launch.cjs"
+  },
+  "build": {
+    "appId": "com.kayradivrik.gearstudio",
+    "productName": "Gear Studio",
+    "directories": {
+      "output": "dist-release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "native/shooter3-engine.exe",
+        "to": "native/shooter3-engine.exe"
+      },
+      {
+        "from": "native/mixer.exe",
+        "to": "native/mixer.exe"
+      },
+      {
+        "from": "k617-assets",
+        "to": "k617-assets"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Gear Studio"
+    },
+    "portable": {
+      "artifactName": "GearStudio-Portable-${version}.exe"
+    }
   },
   "dependencies": {
     "gsap": "^3.15.1",
@@ -23,6 +79,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "electron": "^35.0.0",
+    "electron-builder": "^26.18.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwindcss": "^4.0.0",

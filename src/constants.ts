@@ -276,6 +276,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   k617Rgb: DEFAULT_K617_RGB,
   k617Binds: DEFAULT_K617_BINDS,
   mouseBinds: {},
+  audioRumble: { enabled: false, threshold: 35, strength: 65 },
+  activeSceneId: '',
   autoProfileEnabled: true,
   osdEnabled: true,
   autoProfileRules: [

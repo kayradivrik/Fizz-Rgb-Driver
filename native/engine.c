@@ -188,21 +188,20 @@ typedef struct {
 
 static DesktopConfig g_desktop = { 0, 950.0f, 18.0f, 1.8f, 1 };
 
-/* ---- K617 RGB Config (ports all 23 modes from user's effects_engine.py + Shooter III Sync) ---- */
+/* ---- K617 RGB Config (28 effects including WASAPI Audio, Ambilight & System Monitor!) ---- */
 typedef struct {
-    int mode;       /* 0=firmware, 1=static, 2=per_key, 3=rainbow_wave, 4=rainbow_spiral, 5=color_cycle,
-                       6=gradient_sweep, 7=breathing, 8=reactive_ripple, 9=reactive_single, 10=reactive_line,
-                       11=reactive_explosion, 12=matrix, 13=fire, 14=cyberpunk_glitch, 15=police_lights,
-                       16=aurora, 17=ocean_tide, 18=starlight, 19=heartbeat, 20=radar, 21=lava_lamp,
-                       22=controller_sync, 23=off */
+    int mode;       /* 0..28 (28 = sys_monitor CPU/RAM/GPU bars) */
     int brightness; /* 0..100 */
     float speed;    /* 0.2..3.0 */
     int direction;  /* 0=right, 1=left, 2=up, 3=down */
-    int r1, g1, b1; /* primary */
-    int r2, g2, b2; /* secondary */
-    int r3, g3, b3; /* tertiary */
-    int targetFps;  /* 10..60 */
-    int idleMinutes;/* 0 = off */
+    int r1, g1, b1;
+    int r2, g2, b2;
+    int r3, g3, b3;
+    int targetFps;
+    int idleMinutes;
+    int statusCaps;   /* Smart Status LED: CapsLock */
+    int statusDesk;   /* Smart Status LED: PC Mode */
+    int statusMacro;  /* Smart Status LED: Active Loop Macro */
     unsigned char perKey[K617_KEYS][3];
     int dirty;
 } KbdRgbConfig;
@@ -213,8 +212,47 @@ static KbdRgbConfig g_kbdRgb = {
     24, 24, 30,
     255, 184, 0,
     35, 0,
+    1, 1, 1,
     {{0}}, 0
 };
+
+/* System telemetry for K617 Mode 28 (CPU/RAM/GPU RGB bars) */
+static volatile float g_sysCpuPct = 0.0f;
+static volatile float g_sysRamPct = 0.0f;
+static volatile float g_sysGpuTemp = 40.0f;
+static volatile float g_sysGpuLoad = 0.0f;
+static ULARGE_INTEGER g_prevIdle = {0}, g_prevKern = {0}, g_prevUser = {0};
+
+static void sample_cpu_ram(void) {
+    FILETIME ftIdle, ftKern, ftUser;
+    if (GetSystemTimes(&ftIdle, &ftKern, &ftUser)) {
+        ULARGE_INTEGER i, k, u;
+        i.LowPart = ftIdle.dwLowDateTime; i.HighPart = ftIdle.dwHighDateTime;
+        k.LowPart = ftKern.dwLowDateTime; k.HighPart = ftKern.dwHighDateTime;
+        u.LowPart = ftUser.dwLowDateTime; u.HighPart = ftUser.dwHighDateTime;
+        if (g_prevKern.QuadPart != 0) {
+            ULONGLONG dIdle = i.QuadPart - g_prevIdle.QuadPart;
+            ULONGLONG dTotal = (k.QuadPart - g_prevKern.QuadPart) + (u.QuadPart - g_prevUser.QuadPart);
+            if (dTotal > 0) {
+                float pct = (float)(100.0 * (1.0 - (double)dIdle / (double)dTotal));
+                if (pct < 0.0f) pct = 0.0f;
+                if (pct > 100.0f) pct = 100.0f;
+                g_sysCpuPct = pct;
+            }
+        }
+        g_prevIdle = i; g_prevKern = k; g_prevUser = u;
+    }
+    MEMORYSTATUSEX mem;
+    mem.dwLength = sizeof(mem);
+    if (GlobalMemoryStatusEx(&mem)) {
+        g_sysRamPct = (float)mem.dwMemoryLoad;
+    }
+}
+
+/* Audio-to-Rumble (Bas-Haptik) */
+static volatile int g_audioRumbleEn = 0;
+static volatile float g_audioRumbleThresh = 0.35f;
+static volatile float g_audioRumbleStrength = 0.65f;
 
 /* Dynamic effect internal states (matching effects_engine.py) */
 static float g_keyHeat[K617_KEYS] = {0};
@@ -797,6 +835,27 @@ static DWORD WINAPI stdin_thread_proc(LPVOID param) {
             if (s < 0.2f) s = 0.2f;
             if (s > 5.0f) s = 5.0f;
             g_audioSens = s;
+        } else if (strncmp(line, "KBD_STATUS_LEDS ", 16) == 0) {
+            int c=1, d=1, m=1;
+            if (sscanf(line + 16, "%d %d %d", &c, &d, &m) == 3) {
+                g_kbdRgb.statusCaps = c ? 1 : 0;
+                g_kbdRgb.statusDesk = d ? 1 : 0;
+                g_kbdRgb.statusMacro = m ? 1 : 0;
+                g_kbdRgb.dirty = 1;
+            }
+        } else if (strncmp(line, "SYS_GPU ", 8) == 0) {
+            float gt = 40.0f, gl = 0.0f;
+            if (sscanf(line + 8, "%f %f", &gt, &gl) >= 1) {
+                g_sysGpuTemp = gt;
+                g_sysGpuLoad = gl;
+            }
+        } else if (strncmp(line, "AUDIO_RUMBLE ", 13) == 0) {
+            int en = 0, th = 35, st = 65;
+            if (sscanf(line + 13, "%d %d %d", &en, &th, &st) >= 1) {
+                g_audioRumbleEn = en ? 1 : 0;
+                g_audioRumbleThresh = (th < 5 ? 5 : (th > 95 ? 95 : th)) / 100.0f;
+                g_audioRumbleStrength = (st < 10 ? 10 : (st > 100 ? 100 : st)) / 100.0f;
+            }
         } else if (strncmp(line, "RUMBLE ", 7) == 0) {
             int l = 0, r = 0, ms = 0;
             if (sscanf(line + 7, "%d %d %d", &l, &r, &ms) >= 2) {
@@ -997,7 +1056,7 @@ int main(void) {
 
     double tStart = now_sec();
     g_lastKbdActivity = tStart;
-    double lastEmit = 0.0, lastLoop = tStart, lastHwScan = tStart, lastRgbFrame = 0.0, lastFgCheck = 0.0;
+    double lastEmit = 0.0, lastLoop = tStart, lastHwScan = tStart, lastRgbFrame = 0.0, lastFgCheck = 0.0, lastSysSample = 0.0;
     char lastFgExe[128] = {0};
     WORD lastSentButtons = 0;
     int lastConnected = -1;
@@ -1022,6 +1081,11 @@ int main(void) {
         if (tNow - lastHwScan >= 2.5) {
             scan_hardware();
             lastHwScan = tNow;
+        }
+
+        if (tNow - lastSysSample >= 0.8) {
+            lastSysSample = tNow;
+            sample_cpu_ram();
         }
 
         if (tNow - lastFgCheck >= 0.45) {
@@ -1305,6 +1369,16 @@ int main(void) {
 
         WORD scaledL = (g_rumblePattern != 0) ? (WORD)(curL * tuning.rumbleScale) : curL;
         WORD scaledR = (g_rumblePattern != 0) ? (WORD)(curR * tuning.rumbleScale) : curR;
+        /* Bas-Haptik (Audio-to-Rumble): mix low-frequency WASAPI bass into heavy motor when manual rumble is idle */
+        if (connected && g_audioRumbleEn && scaledL == 0 && scaledR == 0) {
+            float bass = (g_audioLevels[0] + g_audioLevels[1] + g_audioLevels[2]) / 3.0f;
+            if (bass > g_audioRumbleThresh) {
+                float norm = (bass - g_audioRumbleThresh) / (1.0f - g_audioRumbleThresh + 0.01f);
+                if (norm > 1.0f) norm = 1.0f;
+                scaledL = (WORD)(norm * g_audioRumbleStrength * 52000.0f * tuning.rumbleScale);
+                scaledR = (WORD)(norm * g_audioRumbleStrength * 18000.0f * tuning.rumbleScale);
+            }
+        }
         int rumbleChanged = (scaledL != prevAppliedL || scaledR != prevAppliedR);
         int rumbleKeepalive = ((scaledL > 0 || scaledR > 0) && (tNow - lastRumbleRefresh >= 0.15));
         if (connected && (rumbleChanged || rumbleKeepalive)) {
@@ -1312,8 +1386,8 @@ int main(void) {
             prevAppliedL = scaledL; prevAppliedR = scaledR; lastRumbleRefresh = tNow;
         } else if (!connected) { prevAppliedL = 0; prevAppliedR = 0; }
 
-        /* ---- Redragon K617 Full 27-Effect Engine (including WASAPI Audio & Screen Ambilight!) ---- */
-        g_audioWanted = (kbdRgb.mode == 24 || kbdRgb.mode == 25 || kbdRgb.mode == 26) ? 1 : 0;
+        /* ---- Redragon K617 Full 28-Effect Engine + Smart Status LED Overlays ---- */
+        g_audioWanted = (kbdRgb.mode == 24 || kbdRgb.mode == 25 || kbdRgb.mode == 26 || g_audioRumbleEn) ? 1 : 0;
         if (g_hw.foundK617 && kbdRgb.mode != 0) {
             if (kbdRgb.idleMinutes > 0 && (tNow - g_lastKbdActivity) > (double)kbdRgb.idleMinutes * 60.0) {
                 if (!g_kbdSleeping) {
@@ -1637,11 +1711,54 @@ int main(void) {
                                 bv = (int)(g_ambiRgb[row][col][2] * b);
                                 break;
                             }
+                            case 28: { /* Sistem Monitörü RGB: Row0 1..0=CPU%, Row1 Q..P=RAM%, Row2 A..L=GPU Temp */
+                                float valPct = -1.0f;
+                                int slotPos = -1;
+                                if (i >= 1 && i <= 10) { slotPos = i - 1; valPct = g_sysCpuPct; }
+                                else if (i >= 15 && i <= 24) { slotPos = i - 15; valPct = g_sysRamPct; }
+                                else if (i >= 29 && i <= 37) { slotPos = i - 29; valPct = fminf(100.0f, fmaxf(0.0f, (g_sysGpuTemp - 30.0f) * 1.8f)); }
+                                if (slotPos >= 0 && valPct >= 0.0f) {
+                                    float thresh = (slotPos + 0.5f) * 10.0f;
+                                    if (valPct >= thresh) {
+                                        if (valPct < 55.0f) { r = (int)(34 * b); g = (int)(220 * b); bv = (int)(110 * b); }
+                                        else if (valPct < 80.0f) { r = (int)(255 * b); g = (int)(155 * b); bv = (int)(25 * b); }
+                                        else { r = (int)(255 * b); g = (int)(45 * b); bv = (int)(35 * b); }
+                                    } else {
+                                        r = (int)(14 * b); g = (int)(14 * b); bv = (int)(18 * b);
+                                    }
+                                } else {
+                                    r = (int)(kbdRgb.r2 * 0.25f * b);
+                                    g = (int)(kbdRgb.g2 * 0.25f * b);
+                                    bv = (int)(kbdRgb.b2 * 0.25f * b);
+                                }
+                                break;
+                            }
                             case 23: default: break;
                         }
                         frame[i][0] = (unsigned char)clamp255(r);
                         frame[i][1] = (unsigned char)clamp255(g);
                         frame[i][2] = (unsigned char)clamp255(bv);
+                    }
+
+                    /* Smart Status LED Overlays (applied over any RGB mode!) */
+                    if (kbdRgb.mode != 23) {
+                        if (kbdRgb.statusCaps && (GetKeyState(VK_CAPITAL) & 1)) {
+                            frame[28][0] = 255; frame[28][1] = 255; frame[28][2] = 255; /* CAPS bright white */
+                        }
+                        if (kbdRgb.statusDesk && desktop.enabled) {
+                            float p = 0.5f + 0.5f * sinf(elapsed * 6.0f);
+                            frame[0][0] = 255; frame[0][1] = (unsigned char)(77 * p); frame[0][2] = (unsigned char)(46 * p); /* ESC pulse */
+                        }
+                        if (kbdRgb.statusMacro) {
+                            int anyLoop = 0;
+                            for (int mi = 0; mi < MAX_MACROS; mi++) {
+                                if (InterlockedCompareExchange(&g_macroLoopRunning[mi], 0, 0) != 0) { anyLoop = 1; break; }
+                            }
+                            if (anyLoop) {
+                                float p = 0.4f + 0.6f * sinf(elapsed * 10.0f);
+                                frame[58][0] = (unsigned char)(255 * p); frame[58][1] = 25; frame[58][2] = 25; /* FN blink */
+                            }
+                        }
                     }
                     k617_send_frame(frame);
                 }

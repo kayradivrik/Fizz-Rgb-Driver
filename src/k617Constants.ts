@@ -97,6 +97,7 @@ export const K617_EFFECTS: K617EffectMeta[] = [
   { id: 25, key: 'audio_pulse', name: 'Ses Bass Pulse', group: 'sync' },
   { id: 26, key: 'audio_wave', name: 'Ses Dalgası', group: 'sync' },
   { id: 27, key: 'ambilight', name: 'Ekran Ambilight', group: 'sync' },
+  { id: 28, key: 'sys_monitor', name: 'CPU / RAM / GPU Barı', group: 'sync' },
   { id: 22, key: 'controller_sync', name: 'Shooter III Senkron', group: 'sync' },
 
   { id: 3, key: 'rainbow_wave', name: 'Gökkuşağı Dalga', group: 'ambient' },
@@ -183,6 +184,9 @@ export const DEFAULT_K617_RGB: K617RgbSettings = {
   targetFps: 35,
   idleMinutes: 0,
   audioSensitivity: 1.5,
+  statusCaps: true,
+  statusDesk: true,
+  statusMacro: true,
   perKey: Object.fromEntries(K617_KEYS.map((k) => [k.id, [255, 77, 46] as [number, number, number]])),
 };
 

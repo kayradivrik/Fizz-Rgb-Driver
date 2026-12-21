@@ -17,9 +17,13 @@ import {
   Workflow,
   Flame,
   Activity,
+  LayoutDashboard,
+  Volume2,
+  Crosshair,
 } from 'lucide-react';
 import {
   AppConfig,
+  AudioRumbleSettings,
   ControllerState,
   DesktopSettings,
   K617HotkeyBind,
@@ -31,6 +35,9 @@ import {
 } from './types';
 import { DEFAULT_CONFIG, DEFAULT_TUNING } from './constants';
 import { DEFAULT_K617_BINDS, DEFAULT_K617_RGB, K617_KEYS, encodePerKeyHex, hexToRgb } from './k617Constants';
+import { HomeDashboardTab } from './components/HomeDashboardTab';
+import { AudioMixerTab } from './components/AudioMixerTab';
+import { AimLabTab } from './components/AimLabTab';
 import { LiveTesterTab } from './components/LiveTesterTab';
 import { TuningTab } from './components/TuningTab';
 import { RemapTab } from './components/RemapTab';
@@ -44,9 +51,14 @@ import { AutomationTab } from './components/AutomationTab';
 import { DeviceShowcaseSwiper } from './components/DeviceShowcaseSwiper';
 import { useGamepadNav } from './hooks/useGamepadNav';
 
-type DeviceSpace = 'shooter3' | 'k617' | 'viper' | 'studio';
+type DeviceSpace = 'home' | 'shooter3' | 'k617' | 'viper' | 'studio';
 
 const SPACE_NAV: Record<DeviceSpace, { id: TabId; label: string; icon: any }[]> = {
+  home: [
+    { id: 'home', label: 'Sistem & Sahneler', icon: LayoutDashboard },
+    { id: 'mixer', label: 'Ses Mikseri', icon: Volume2 },
+    { id: 'hardware', label: 'Cihaz Özeti', icon: Cpu },
+  ],
   shooter3: [
     { id: 'tester', label: 'Canlı Monitör', icon: Gamepad2 },
     { id: 'tuning', label: 'Stick & Tetik', icon: SlidersHorizontal },
@@ -61,11 +73,11 @@ const SPACE_NAV: Record<DeviceSpace, { id: TabId; label: string; icon: any }[]> 
   viper: [
     { id: 'mouse', label: 'Tuşlar & Bas-Konuş', icon: Mouse },
     { id: 'mouse_sensor', label: 'Sensör & DPI Testi', icon: Activity },
+    { id: 'aim_lab', label: 'Aim & Refleks Lab', icon: Crosshair },
   ],
   studio: [
     { id: 'macros', label: 'Makro Editörü', icon: Layers },
     { id: 'automation', label: 'Otomasyon & Sistem', icon: Workflow },
-    { id: 'hardware', label: 'Cihaz Özeti', icon: Cpu },
   ],
 };
 
@@ -75,7 +87,7 @@ function tabToSpace(tab: TabId): DeviceSpace {
   for (const [sp, items] of Object.entries(SPACE_NAV) as [DeviceSpace, { id: TabId }[]][]) {
     if (items.some((i) => i.id === tab)) return sp;
   }
-  return 'shooter3';
+  return 'home';
 }
 
 function hydrateConfig(raw: Partial<AppConfig> | null | undefined): AppConfig {
@@ -85,17 +97,25 @@ function hydrateConfig(raw: Partial<AppConfig> | null | undefined): AppConfig {
     profiles: raw.profiles,
     macros: raw.macros && raw.macros.length > 0 ? raw.macros : DEFAULT_CONFIG.macros,
     desktop: raw.desktop ?? DEFAULT_CONFIG.desktop,
-    k617Rgb: { ...DEFAULT_K617_RGB, ...(raw.k617Rgb || {}) },
+    k617Rgb: {
+      ...DEFAULT_K617_RGB,
+      ...(raw.k617Rgb || {}),
+      statusCaps: raw.k617Rgb?.statusCaps ?? true,
+      statusDesk: raw.k617Rgb?.statusDesk ?? true,
+      statusMacro: raw.k617Rgb?.statusMacro ?? true,
+    },
     k617Binds: raw.k617Binds ?? DEFAULT_K617_BINDS,
     mouseBinds: raw.mouseBinds ?? {},
     autoProfileEnabled: raw.autoProfileEnabled ?? DEFAULT_CONFIG.autoProfileEnabled,
     autoProfileRules: raw.autoProfileRules ?? DEFAULT_CONFIG.autoProfileRules,
     osdEnabled: raw.osdEnabled ?? DEFAULT_CONFIG.osdEnabled,
+    audioRumble: raw.audioRumble ?? DEFAULT_CONFIG.audioRumble,
+    activeSceneId: raw.activeSceneId ?? '',
   };
 }
 
 export default function App() {
-  const [tab, setTab] = useState<TabId>('tester');
+  const [tab, setTab] = useState<TabId>('home');
   const [state, setState] = useState<ControllerState | null>(null);
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [configLoaded, setConfigLoaded] = useState(false);
@@ -179,8 +199,14 @@ export default function App() {
       if (k.mode === 2) sendCommand(`KBD_PERKEY ${encodePerKeyHex(k.perKey)}`);
       sendCommand(`KBD_AUDIO_SENS ${(k.audioSensitivity ?? 1.5).toFixed(2)}`);
       sendCommand(
+        `KBD_STATUS_LEDS ${k.statusCaps !== false ? 1 : 0} ${k.statusDesk !== false ? 1 : 0} ${k.statusMacro !== false ? 1 : 0}`
+      );
+      sendCommand(
         `KBD_MODE ${k.mode} ${k.brightness} ${k.speed.toFixed(2)} ${k.direction} ${r1} ${g1} ${b1} ${r2} ${g2} ${b2} ${r3} ${g3} ${b3} ${k.targetFps} ${k.idleMinutes}`
       );
+
+      const ar = cfg.audioRumble ?? DEFAULT_CONFIG.audioRumble;
+      sendCommand(`AUDIO_RUMBLE ${ar.enabled ? 1 : 0} ${ar.threshold} ${ar.strength}`);
 
       sendCommand('KBD_CLEAR_BINDS');
       cfg.k617Binds.forEach((kb, idx) => {
@@ -397,6 +423,85 @@ export default function App() {
     });
   }, [updateConfig, notifyOsd]);
 
+  const handleApplyScene = useCallback(
+    async (sceneId: 'gaming' | 'cinema' | 'night' | 'music') => {
+      if (sceneId === 'gaming') {
+        let cs2PerKey: Record<string, [number, number, number]> | null = null;
+        const list = await window.shooter3?.listK617Profiles();
+        const found = list?.find((p) => p.id === 'cs2_competitive') || list?.[0];
+        if (found) {
+          cs2PerKey = { ...configRef.current.k617Rgb.perKey };
+          for (const k of K617_KEYS) {
+            if (found.colors[k.id]) cs2PerKey[k.id] = found.colors[k.id];
+          }
+        }
+        updateConfig((prev) => ({
+          ...prev,
+          activeSceneId: 'gaming',
+          activeProfileId: prev.profiles.some((p) => p.id === 'fps-pro') ? 'fps-pro' : prev.activeProfileId,
+          desktop: { ...prev.desktop, enabled: false },
+          osdEnabled: true,
+          audioRumble: { ...prev.audioRumble, enabled: false },
+          k617Rgb: cs2PerKey
+            ? { ...prev.k617Rgb, mode: 2, brightness: 100, perKey: cs2PerKey }
+            : { ...prev.k617Rgb, mode: 1, brightness: 100, primaryColor: '#FF4D2E' },
+          mouseBinds: {
+            ...prev.mouseBinds,
+            0: { actionType: 1, vk1: 0x7c, vk2: 0, vk3: 0, label: 'Bas-Konuş (F13)', macroId: -1, launchTarget: '' },
+          },
+        }));
+        window.shooter3?.showOsd({
+          title: 'Sahne · Oyun',
+          subtitle: 'FPS Pro · CS2 RGB · Viper F13 PTT',
+          accent: '#FF4D2E',
+        });
+      } else if (sceneId === 'cinema') {
+        updateConfig((prev) => ({
+          ...prev,
+          activeSceneId: 'cinema',
+          desktop: { ...prev.desktop, enabled: true },
+          osdEnabled: true,
+          audioRumble: { ...prev.audioRumble, enabled: false },
+          k617Rgb: { ...prev.k617Rgb, mode: 27, brightness: 85 },
+          mouseBinds: {
+            ...prev.mouseBinds,
+            0: { actionType: 3, vk1: 0xad, vk2: 0, vk3: 0, label: 'Sesi Kapat', macroId: -1, launchTarget: '' },
+          },
+        }));
+        window.shooter3?.showOsd({
+          title: 'Sahne · Film & Koltuk',
+          subtitle: 'PC Kontrol · Ekran Ambilight · Medya',
+          accent: '#38bdf8',
+        });
+      } else if (sceneId === 'music') {
+        updateConfig((prev) => ({
+          ...prev,
+          activeSceneId: 'music',
+          desktop: { ...prev.desktop, enabled: true },
+          osdEnabled: true,
+          audioRumble: { ...prev.audioRumble, enabled: true },
+          k617Rgb: { ...prev.k617Rgb, mode: 24, brightness: 100 },
+        }));
+        window.shooter3?.showOsd({
+          title: 'Sahne · Müzik & Ritm',
+          subtitle: 'WASAPI Ekolayzer · Bas-Haptik Aktif',
+          accent: '#34d399',
+        });
+      } else if (sceneId === 'night') {
+        sendCommand('PATTERN stop');
+        updateConfig((prev) => ({
+          ...prev,
+          activeSceneId: 'night',
+          desktop: { ...prev.desktop, enabled: false },
+          osdEnabled: false,
+          audioRumble: { ...prev.audioRumble, enabled: false },
+          k617Rgb: { ...prev.k617Rgb, mode: 1, brightness: 15, primaryColor: '#FF4D2E' },
+        }));
+      }
+    },
+    [sendCommand, updateConfig]
+  );
+
   const { navActive, focusedType } = useGamepadNav({
     state,
     enabled: !config.desktop.enabled,
@@ -412,11 +517,12 @@ export default function App() {
   const kbdFound = state?.kbd?.found ?? false;
   const mouseFound = state?.mouse?.found ?? false;
 
-  const TOP_SPACES: { id: DeviceSpace; label: string; firstTab: TabId; online: boolean }[] = [
-    { id: 'shooter3', label: 'Shooter III', firstTab: 'tester', online: connected },
-    { id: 'k617', label: 'K617 Fizz', firstTab: 'k617_rgb', online: kbdFound },
-    { id: 'viper', label: 'Viper V3', firstTab: 'mouse', online: mouseFound },
-    { id: 'studio', label: 'Stüdyo', firstTab: 'macros', online: true },
+  const TOP_SPACES: { id: DeviceSpace; label: string; firstTab: TabId; online: boolean; showDot?: boolean }[] = [
+    { id: 'home', label: 'Ana Menü', firstTab: 'home', online: true, showDot: false },
+    { id: 'shooter3', label: 'Shooter III', firstTab: 'tester', online: connected, showDot: true },
+    { id: 'k617', label: 'K617 Fizz', firstTab: 'k617_rgb', online: kbdFound, showDot: true },
+    { id: 'viper', label: 'Viper V3', firstTab: 'mouse', online: mouseFound, showDot: true },
+    { id: 'studio', label: 'Stüdyo', firstTab: 'macros', online: true, showDot: false },
   ];
 
   const currentNavItems = SPACE_NAV[activeSpace];
@@ -445,7 +551,7 @@ export default function App() {
                       : 'text-zinc-500 hover:text-zinc-200'
                   }`}
                 >
-                  {sp.id !== 'studio' && (
+                  {sp.showDot && (
                     <span className={`w-1.5 h-1.5 rounded-full ${sp.online ? 'bg-emerald-400' : 'bg-zinc-700'}`} />
                   )}
                   <span>{sp.label}</span>
@@ -503,6 +609,15 @@ export default function App() {
           <div className="space-y-5">
             {/* Active Device Miniature Card */}
             <div className="rounded-xl bg-[#111114] border border-white/[0.06] p-3">
+              {activeSpace === 'home' && (
+                <div className="flex items-center gap-3">
+                  <img src="./assets/rtx-3060ti.png" alt="RTX 3060 Ti" className="w-11 h-11 object-contain shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-white truncate">RTX 3060 Ti</div>
+                    <div className="text-[10px] font-mono text-zinc-500 mt-0.5">Ryzen 5 5600X · PC</div>
+                  </div>
+                </div>
+              )}
               {activeSpace === 'shooter3' && (
                 <div className="flex items-center gap-3">
                   <img src="./assets/fantech-shooter3.png" alt="Shooter III" className="w-11 h-11 object-contain shrink-0" />
@@ -599,7 +714,7 @@ export default function App() {
           </div>
 
           <div className="pt-3 border-t border-white/[0.05] flex items-center justify-between text-[11px] text-zinc-600">
-            <span className="font-mono">v4.1</span>
+            <span className="font-mono">v5.0</span>
             <button onClick={() => window.shooter3?.quit()} className="hover:text-zinc-200 transition cursor-pointer">
               Çıkış
             </button>
@@ -613,8 +728,26 @@ export default function App() {
               <div className="h-64 flex items-center justify-center text-[13px] text-zinc-500">Başlatılıyor...</div>
             ) : (
               <>
+                {tab === 'home' && (
+                  <HomeDashboardTab
+                    state={state}
+                    config={config}
+                    onApplyScene={handleApplyScene}
+                    onNavigate={setTab}
+                  />
+                )}
+                {tab === 'mixer' && <AudioMixerTab />}
+                {tab === 'aim_lab' && <AimLabTab state={state} />}
                 {tab === 'tester' && (
-                  <LiveTesterTab state={state} tuning={activeProfile.tuning} sendCommand={sendCommand} />
+                  <LiveTesterTab
+                    state={state}
+                    tuning={activeProfile.tuning}
+                    audioRumble={config.audioRumble}
+                    onChangeAudioRumble={(audioRumble: AudioRumbleSettings) =>
+                      updateConfig((prev) => ({ ...prev, audioRumble }))
+                    }
+                    sendCommand={sendCommand}
+                  />
                 )}
                 {tab === 'tuning' && (
                   <TuningTab

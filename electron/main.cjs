@@ -1,7 +1,8 @@
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, shell, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
+const os = require('os');
+const { spawn, execFile } = require('child_process');
 
 let mainWindow = null;
 let osdWindow = null;
@@ -14,11 +15,16 @@ let currentState = null;
 const isDev = !app.isPackaged && process.env.NODE_ENV !== 'production';
 const startHidden = process.argv.includes('--hidden');
 const CONFIG_PATH = path.join(app.getPath('userData'), 'shooter3-config.json');
-const K617_PROFILES_DIR = path.join(__dirname, '..', 'k617-assets', 'profiles');
-const K617_TEMPLATES_DIR = path.join(__dirname, '..', 'k617-assets', 'templates');
+const BASE_ASSET_DIR = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+const K617_PROFILES_DIR = path.join(BASE_ASSET_DIR, 'k617-assets', 'profiles');
+const K617_TEMPLATES_DIR = path.join(BASE_ASSET_DIR, 'k617-assets', 'templates');
 
 function getEnginePath() {
-  return path.join(__dirname, '..', 'native', 'shooter3-engine.exe');
+  return path.join(BASE_ASSET_DIR, 'native', 'shooter3-engine.exe');
+}
+
+function getMixerPath() {
+  return path.join(BASE_ASSET_DIR, 'native', 'mixer.exe');
 }
 
 function createTrayIcon() {
@@ -463,10 +469,10 @@ ipcMain.handle('system:create-shortcut', () => {
   try {
     const appDir = path.join(__dirname, '..');
     const desktopPath = path.join(app.getPath('desktop'), 'Gear Studio.lnk');
-    const iconCandidate = path.join(appDir, 'k617-assets', 'icon.ico');
+    const iconCandidate = path.join(BASE_ASSET_DIR, 'k617-assets', 'icon.ico');
     const ok = shell.writeShortcutLink(desktopPath, 'replace', {
       target: process.execPath,
-      args: `"${appDir}"`,
+      args: app.isPackaged ? '' : `"${appDir}"`,
       cwd: appDir,
       description: 'Gear Studio — Fantech Shooter III · Redragon K617 · Razer Viper V3',
       icon: fs.existsSync(iconCandidate) ? iconCandidate : process.execPath,
@@ -476,4 +482,192 @@ ipcMain.handle('system:create-shortcut', () => {
   } catch (e) {
     return { ok: false, error: String(e) };
   }
+});
+
+/* ---- Live PC Hardware Monitor (RTX 3060 Ti, PCIe x16, CPU, RAM, Disks) ---- */
+let prevCpuTimes = null;
+function getLiveCpuPercent() {
+  const cpus = os.cpus();
+  let idle = 0;
+  let total = 0;
+  for (const c of cpus) {
+    idle += c.times.idle;
+    total += c.times.user + c.times.nice + c.times.sys + c.times.irq + c.times.idle;
+  }
+  let pct = 0;
+  if (prevCpuTimes) {
+    const dIdle = idle - prevCpuTimes.idle;
+    const dTotal = total - prevCpuTimes.total;
+    if (dTotal > 0) pct = Math.max(0, Math.min(100, Math.round((1 - dIdle / dTotal) * 100)));
+  }
+  prevCpuTimes = { idle, total };
+  return {
+    model: (cpus[0]?.model || 'CPU').trim(),
+    threads: cpus.length,
+    speedMhz: cpus[0]?.speed || 0,
+    loadPct: pct,
+  };
+}
+
+function getFixedDisks() {
+  const disks = [];
+  for (let code = 67; code <= 90; code++) {
+    const letter = String.fromCharCode(code);
+    const root = `${letter}:\\`;
+    try {
+      const st = fs.statfsSync(root);
+      const totalBytes = st.blocks * st.bsize;
+      const freeBytes = st.bavail * st.bsize;
+      if (totalBytes > 1024 * 1024 * 1024) {
+        const totalGb = totalBytes / 1073741824;
+        const freeGb = freeBytes / 1073741824;
+        const usedGb = totalGb - freeGb;
+        disks.push({
+          drive: `${letter}:`,
+          totalGb: Number(totalGb.toFixed(1)),
+          usedGb: Number(usedGb.toFixed(1)),
+          freeGb: Number(freeGb.toFixed(1)),
+          usedPct: Math.round((usedGb / totalGb) * 100),
+        });
+      }
+    } catch {
+      // drive not present
+    }
+  }
+  return disks;
+}
+
+function queryNvidiaGpu() {
+  return new Promise((resolve) => {
+    execFile(
+      'nvidia-smi',
+      [
+        '--query-gpu=name,temperature.gpu,fan.speed,utilization.gpu,memory.used,memory.total,power.draw,power.limit,clocks.gr,clocks.mem,pcie.link.gen.current,pcie.link.gen.max,pcie.link.width.current,pcie.link.width.max',
+        '--format=csv,noheader,nounits',
+      ],
+      { timeout: 2500, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout) return resolve(null);
+        const line = stdout.trim().split('\n')[0];
+        if (!line) return resolve(null);
+        const p = line.split(',').map((s) => s.trim());
+        if (p.length < 14) return resolve(null);
+        const num = (v) => {
+          const n = parseFloat(v);
+          return Number.isFinite(n) ? n : 0;
+        };
+        const gpu = {
+          name: p[0],
+          tempC: Math.round(num(p[1])),
+          fanPct: Math.round(num(p[2])),
+          loadPct: Math.round(num(p[3])),
+          vramUsedMb: Math.round(num(p[4])),
+          vramTotalMb: Math.round(num(p[5])),
+          powerW: Number(num(p[6]).toFixed(1)),
+          powerLimitW: Math.round(num(p[7])),
+          coreMhz: Math.round(num(p[8])),
+          memMhz: Math.round(num(p[9])),
+          pcieGenCurrent: Math.round(num(p[10])),
+          pcieGenMax: Math.round(num(p[11])),
+          pcieWidthCurrent: Math.round(num(p[12])),
+          pcieWidthMax: Math.round(num(p[13])),
+        };
+        sendEngineCommand(`SYS_GPU ${gpu.tempC} ${gpu.loadPct}`);
+        resolve(gpu);
+      }
+    );
+  });
+}
+
+let cachedCpuTemp = null;
+let cachedFans = [];
+let lastWmiPoll = 0;
+
+function pollOptionalThermalSensors() {
+  return new Promise((resolve) => {
+    const now = Date.now();
+    if (now - lastWmiPoll < 4000) return resolve({ cpuTempC: cachedCpuTemp, fans: cachedFans });
+    lastWmiPoll = now;
+    const ps = `
+      $t = $null; $fans = @();
+      foreach ($ns in @('root/LibreHardwareMonitor','root/OpenHardwareMonitor')) {
+        try {
+          $s = Get-CimInstance -Namespace $ns -ClassName Sensor -ErrorAction Stop
+          $ct = $s | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'CPU|Package|Tctl|Core' } | Select-Object -First 1
+          if ($ct) { $t = [math]::Round($ct.Value, 1) }
+          $fs = $s | Where-Object { $_.SensorType -eq 'Fan' -and $_.Value -gt 0 } | Select-Object -First 6 Name, Value
+          foreach ($f in $fs) { $fans += @{ name = $f.Name; rpm = [math]::Round($f.Value) } }
+          if ($t -ne $null -or $fans.Count -gt 0) { break }
+        } catch {}
+      }
+      if ($t -eq $null) {
+        try {
+          $z = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1
+          if ($z) { $t = [math]::Round(($z.CurrentTemperature / 10.0) - 273.15, 1) }
+        } catch {}
+      }
+      @{ cpuTempC = $t; fans = $fans } | ConvertTo-Json -Compress
+    `;
+    execFile('powershell', ['-NoProfile', '-Command', ps], { timeout: 2500, windowsHide: true }, (err, stdout) => {
+      if (!err && stdout) {
+        try {
+          const parsed = JSON.parse(stdout.trim());
+          cachedCpuTemp = typeof parsed.cpuTempC === 'number' ? parsed.cpuTempC : null;
+          cachedFans = Array.isArray(parsed.fans) ? parsed.fans : parsed.fans ? [parsed.fans] : [];
+        } catch {}
+      }
+      resolve({ cpuTempC: cachedCpuTemp, fans: cachedFans });
+    });
+  });
+}
+
+ipcMain.handle('system:get-pc-stats', async () => {
+  const cpu = getLiveCpuPercent();
+  const totalRamGb = os.totalmem() / 1073741824;
+  const freeRamGb = os.freemem() / 1073741824;
+  const usedRamGb = totalRamGb - freeRamGb;
+  const [gpu, extra] = await Promise.all([queryNvidiaGpu(), pollOptionalThermalSensors()]);
+  return {
+    cpu: { ...cpu, tempC: extra.cpuTempC },
+    ram: {
+      totalGb: Number(totalRamGb.toFixed(1)),
+      usedGb: Number(usedRamGb.toFixed(1)),
+      usedPct: Math.round((usedRamGb / totalRamGb) * 100),
+    },
+    gpu,
+    fans: extra.fans,
+    disks: getFixedDisks(),
+  };
+});
+
+/* ---- Per-App Windows WASAPI Volume Mixer IPC ---- */
+ipcMain.handle('audio:list-sessions', () => {
+  return new Promise((resolve) => {
+    const exe = getMixerPath();
+    if (!fs.existsSync(exe)) return resolve([]);
+    execFile(exe, ['list'], { timeout: 2500, windowsHide: true }, (err, stdout) => {
+      if (err || !stdout) return resolve([]);
+      try {
+        resolve(JSON.parse(stdout.trim()));
+      } catch {
+        resolve([]);
+      }
+    });
+  });
+});
+
+ipcMain.handle('audio:set-volume', (_ev, { pid, volume }) => {
+  return new Promise((resolve) => {
+    execFile(getMixerPath(), ['set', String(pid), String(volume)], { timeout: 2000, windowsHide: true }, () =>
+      resolve(true)
+    );
+  });
+});
+
+ipcMain.handle('audio:set-mute', (_ev, { pid, muted }) => {
+  return new Promise((resolve) => {
+    execFile(getMixerPath(), ['mute', String(pid), muted ? '1' : '0'], { timeout: 2000, windowsHide: true }, () =>
+      resolve(true)
+    );
+  });
 });

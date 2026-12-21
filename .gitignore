@@ -1,7 +1,9 @@
 node_modules/
 dist/
+dist-release/
 *.log
 .DS_Store
 Thumbs.db
 native/*.o
 native/shooter3-engine.exe
+native/mixer.exe

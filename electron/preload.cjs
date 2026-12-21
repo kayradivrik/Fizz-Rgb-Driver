@@ -30,4 +30,8 @@ contextBridge.exposeInMainWorld('shooter3', {
   exportBackup: (cfg) => ipcRenderer.invoke('system:export-backup', cfg),
   importBackup: () => ipcRenderer.invoke('system:import-backup'),
   createShortcut: () => ipcRenderer.invoke('system:create-shortcut'),
+  getPcStats: () => ipcRenderer.invoke('system:get-pc-stats'),
+  listAudioSessions: () => ipcRenderer.invoke('audio:list-sessions'),
+  setAppVolume: (p) => ipcRenderer.invoke('audio:set-volume', p),
+  setAppMute: (p) => ipcRenderer.invoke('audio:set-mute', p),
 });

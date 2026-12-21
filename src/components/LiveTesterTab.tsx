@@ -1,17 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { RotateCcw, Square } from 'lucide-react';
-import { ControllerState, TuningSettings } from '../types';
+import { AudioRumbleSettings, ControllerState, TuningSettings } from '../types';
 import { ControllerSvg } from './ControllerSvg';
 import { CircularityRadar } from './CircularityRadar';
-import { HwSlider, SegmentedControl } from './ui';
+import { HwSlider, HwSwitch, SegmentedControl } from './ui';
 
 interface Props {
   state: ControllerState | null;
   tuning: TuningSettings;
+  audioRumble: AudioRumbleSettings;
+  onChangeAudioRumble: (next: AudioRumbleSettings) => void;
   sendCommand: (cmd: string) => void;
 }
 
-export const LiveTesterTab: React.FC<Props> = ({ state, tuning, sendCommand }) => {
+export const LiveTesterTab: React.FC<Props> = ({
+  state,
+  tuning,
+  audioRumble,
+  onChangeAudioRumble,
+  sendCommand,
+}) => {
   const [viewMode, setViewMode] = useState<'raw' | 'proc'>('raw');
   const [leftMotor, setLeftMotor] = useState(0);
   const [rightMotor, setRightMotor] = useState(0);
@@ -228,6 +236,37 @@ export const LiveTesterTab: React.FC<Props> = ({ state, tuning, sendCommand }) =
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Bas-Haptik (Audio-to-Rumble) */}
+          <div className="pt-3 border-t border-white/[0.05] space-y-3">
+            <HwSwitch
+              checked={audioRumble.enabled}
+              onChange={(enabled) => onChangeAudioRumble({ ...audioRumble, enabled })}
+              label="Bas-Haptik (Audio-to-Rumble)"
+              sublabel="WASAPI sistem sesindeki bas vuruşlarını ağır motora aktarır"
+            />
+            {audioRumble.enabled && (
+              <div className="grid grid-cols-2 gap-3 hw-well rounded-xl p-3">
+                <HwSlider
+                  label="Bas Eşiği"
+                  valueText={`${audioRumble.threshold}%`}
+                  min={5}
+                  max={85}
+                  value={audioRumble.threshold}
+                  onChange={(threshold) => onChangeAudioRumble({ ...audioRumble, threshold })}
+                />
+                <HwSlider
+                  label="Haptik Şiddeti"
+                  valueText={`${audioRumble.strength}%`}
+                  min={15}
+                  max={100}
+                  value={audioRumble.strength}
+                  color="#E4E4E7"
+                  onChange={(strength) => onChangeAudioRumble({ ...audioRumble, strength })}
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>

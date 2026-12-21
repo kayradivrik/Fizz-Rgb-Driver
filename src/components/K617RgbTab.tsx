@@ -12,7 +12,7 @@ import {
   hexToRgb,
   rgbToHex,
 } from '../k617Constants';
-import { HwSlider, SegmentedControl } from './ui';
+import { HwSlider, HwSwitch, SegmentedControl } from './ui';
 
 interface Props {
   state: ControllerState | null;
@@ -183,7 +183,7 @@ export const K617RgbTab: React.FC<Props> = ({
           <p className="text-[12px] text-zinc-500 mt-0.5">
             {viewMode === 'heatmap'
               ? 'Redragon K617 üzerinde en sık kullanılan tuşlar ve canlı yazım hızı'
-              : 'Tuşlara tıklayıp sürükleyerek boyayın veya 27 canlı efektten birini seçin'}
+              : 'Tuşlara tıklayıp sürükleyerek boyayın veya 28 canlı efektten (Sistem Barı dahil) birini seçin'}
           </p>
         </div>
 
@@ -605,6 +605,32 @@ export const K617RgbTab: React.FC<Props> = ({
                 value={rgb.idleMinutes}
                 color="#E4E4E7"
                 onChange={(v) => update({ idleMinutes: v })}
+              />
+            </div>
+
+            {/* Smart Status LEDs */}
+            <div className="pt-3 border-t border-white/[0.05] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="hw-label">AKILLI DURUM LED'LERİ</span>
+                <span className="text-[10px] text-zinc-500">Üst katman</span>
+              </div>
+              <HwSwitch
+                checked={rgb.statusCaps ?? true}
+                onChange={(statusCaps) => update({ statusCaps })}
+                label="CapsLock → CAPS"
+                sublabel="Aktifken CAPS tuşu parlak kırmızı yanar"
+              />
+              <HwSwitch
+                checked={rgb.statusDesk ?? true}
+                onChange={(statusDesk) => update({ statusDesk })}
+                label="PC Kontrol → ESC"
+                sublabel="Kol PC modundayken ESC turuncu uyarır"
+              />
+              <HwSwitch
+                checked={rgb.statusMacro ?? true}
+                onChange={(statusMacro) => update({ statusMacro })}
+                label="Makro Döngüsü → FN"
+                sublabel="Döngü makrosu çalışırken FN yanıp söner"
               />
             </div>
           </div>

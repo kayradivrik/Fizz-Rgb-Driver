@@ -141,7 +141,7 @@ export interface DesktopSettings {
 }
 
 export interface K617RgbSettings {
-  mode: number; // 0..27
+  mode: number; // 0..28
   brightness: number;
   speed: number;
   direction: number;
@@ -151,7 +151,47 @@ export interface K617RgbSettings {
   targetFps: number;
   idleMinutes: number;
   audioSensitivity: number;
+  statusCaps: boolean;
+  statusDesk: boolean;
+  statusMacro: boolean;
   perKey: Record<string, [number, number, number]>;
+}
+
+export interface AudioRumbleSettings {
+  enabled: boolean;
+  threshold: number; // 5..95
+  strength: number; // 10..100
+}
+
+export interface PcHardwareStats {
+  cpu: { model: string; threads: number; speedMhz: number; loadPct: number; tempC: number | null };
+  ram: { totalGb: number; usedGb: number; usedPct: number };
+  gpu: {
+    name: string;
+    tempC: number;
+    fanPct: number;
+    loadPct: number;
+    vramUsedMb: number;
+    vramTotalMb: number;
+    powerW: number;
+    powerLimitW: number;
+    coreMhz: number;
+    memMhz: number;
+    pcieGenCurrent: number;
+    pcieGenMax: number;
+    pcieWidthCurrent: number;
+    pcieWidthMax: number;
+  } | null;
+  fans: { name: string; rpm: number }[];
+  disks: { drive: string; totalGb: number; usedGb: number; freeGb: number; usedPct: number }[];
+}
+
+export interface AudioSessionItem {
+  pid: number;
+  name: string;
+  volume: number;
+  muted: boolean;
+  active: boolean;
 }
 
 export interface K617HotkeyBind {
@@ -215,13 +255,16 @@ export interface AppConfig {
   desktop: DesktopSettings;
   k617Rgb: K617RgbSettings;
   k617Binds: K617HotkeyBind[];
-  mouseBinds: Record<number, MouseButtonBind>; // 0=X1 (Back), 1=X2 (Forward), 2=MMB
+  mouseBinds: Record<number, MouseButtonBind>;
+  audioRumble: AudioRumbleSettings;
+  activeSceneId: string;
   autoProfileEnabled: boolean;
   autoProfileRules: AutoProfileRule[];
   osdEnabled: boolean;
 }
 
 export type TabId =
+  | 'home'
   | 'tester'
   | 'tuning'
   | 'remap'
@@ -231,6 +274,8 @@ export type TabId =
   | 'k617_keys'
   | 'mouse'
   | 'mouse_sensor'
+  | 'aim_lab'
+  | 'mixer'
   | 'macros'
   | 'automation'
   | 'hardware';
@@ -259,6 +304,10 @@ declare global {
       exportBackup: (cfg: AppConfig) => Promise<{ ok: boolean; path?: string }>;
       importBackup: () => Promise<{ ok: boolean; config?: Partial<AppConfig> | null }>;
       createShortcut: () => Promise<{ ok: boolean; path?: string }>;
+      getPcStats: () => Promise<PcHardwareStats | null>;
+      listAudioSessions: () => Promise<AudioSessionItem[]>;
+      setAppVolume: (p: { pid: number; volume: number }) => Promise<boolean>;
+      setAppMute: (p: { pid: number; muted: boolean }) => Promise<boolean>;
     };
   }
 }
