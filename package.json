@@ -1,0 +1,33 @@
+{
+  "name": "fantech-shooter3-studio",
+  "version": "1.0.0",
+  "description": "Fantech Shooter III (WGP13S) Companion App — Live Tester, Hall-Effect Circularity, Tuning, Remapping, Macros & PC Control",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "build:native": "gcc -O2 -Wall -o native/shooter3-engine.exe native/engine.c -lwinmm -luser32 -lshell32 -lhid -lsetupapi -lole32 -luuid -lgdi32 -lm",
+    "dev:vite": "vite",
+    "dev": "concurrently -k \"npm run dev:vite\" \"wait-on http://localhost:5173 && node scripts/launch.cjs\"",
+    "build:web": "vite build",
+    "build": "npm run build:native && npm run build:web",
+    "start": "node scripts/launch.cjs"
+  },
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "lucide-react": "^0.475.0",
+    "swiper": "^14.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "electron": "^35.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "wait-on": "^8.0.2"
+  }
+}

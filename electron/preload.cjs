@@ -1,0 +1,33 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('shooter3', {
+  sendCommand: (cmd) => ipcRenderer.invoke('engine:cmd', cmd),
+  getState: () => ipcRenderer.invoke('engine:get-state'),
+  onEngineMessage: (cb) => {
+    const handler = (_event, msg) => cb(msg);
+    ipcRenderer.on('engine:message', handler);
+    return () => ipcRenderer.removeListener('engine:message', handler);
+  },
+  onTrayToggleDesktop: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('tray:toggle-desktop', handler);
+    return () => ipcRenderer.removeListener('tray:toggle-desktop', handler);
+  },
+  showOsd: (payload) => ipcRenderer.invoke('osd:show', payload),
+  loadConfig: () => ipcRenderer.invoke('config:load'),
+  saveConfig: (data) => ipcRenderer.invoke('config:save', data),
+  minimize: () => ipcRenderer.invoke('window:minimize'),
+  maximize: () => ipcRenderer.invoke('window:maximize'),
+  hideToTray: () => ipcRenderer.invoke('window:hide'),
+  quit: () => ipcRenderer.invoke('window:quit'),
+  openExternal: (url) => ipcRenderer.invoke('shell:open', url),
+  listK617Profiles: () => ipcRenderer.invoke('k617:list-profiles'),
+  saveK617Profile: (p) => ipcRenderer.invoke('k617:save-profile', p),
+  deleteK617Profile: (id) => ipcRenderer.invoke('k617:delete-profile', id),
+  sendK617Firmware: (p) => ipcRenderer.invoke('k617:send-firmware', p),
+  getAutostart: () => ipcRenderer.invoke('system:get-autostart'),
+  setAutostart: (en) => ipcRenderer.invoke('system:set-autostart', en),
+  exportBackup: (cfg) => ipcRenderer.invoke('system:export-backup', cfg),
+  importBackup: () => ipcRenderer.invoke('system:import-backup'),
+  createShortcut: () => ipcRenderer.invoke('system:create-shortcut'),
+});

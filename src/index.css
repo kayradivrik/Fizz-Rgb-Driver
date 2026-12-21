@@ -1,0 +1,180 @@
+@import "tailwindcss";
+@import "swiper/css";
+@import "swiper/css/pagination";
+@import "swiper/css/free-mode";
+
+@layer base {
+  :root {
+    --bg-canvas: #08080a;
+    --bg-chrome: #0d0d10;
+    --bg-surface: #141418;
+    --bg-surface-hover: #1b1b21;
+    --bg-well: #0b0b0e;
+    --border-hairline: rgba(255, 255, 255, 0.068);
+    --border-strong: rgba(255, 255, 255, 0.13);
+    --accent: #ff4d2e;
+    --accent-soft: rgba(255, 77, 46, 0.14);
+    --swiper-theme-color: #ff4d2e;
+    --swiper-pagination-bullet-inactive-color: rgba(255, 255, 255, 0.25);
+    --swiper-pagination-bullet-inactive-opacity: 1;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg-canvas);
+    color: #f4f4f5;
+    font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  select option {
+    background-color: #141418;
+    color: #f4f4f5;
+  }
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Subtle precision micro-dot hardware studio backdrop */
+.studio-canvas {
+  background-color: #08080a;
+  background-image:
+    radial-gradient(circle at 82% -10%, rgba(255, 77, 46, 0.055), transparent 40%),
+    radial-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+/* Modern obsidian hardware panel with subtle specular rim */
+.hw-panel {
+  background: linear-gradient(180deg, rgba(24, 24, 29, 0.92) 0%, rgba(16, 16, 20, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.072);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    0 12px 32px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(12px);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.hw-panel:hover {
+  border-color: rgba(255, 255, 255, 0.11);
+}
+
+.hw-well {
+  background: rgba(10, 10, 13, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.hw-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+/* Custom sleek Swiper pagination & slides */
+.studio-swiper {
+  padding-bottom: 26px !important;
+}
+.studio-swiper .swiper-pagination {
+  bottom: 0px !important;
+}
+.studio-swiper .swiper-pagination-bullet {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  transition: width 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s ease;
+}
+.studio-swiper .swiper-pagination-bullet-active {
+  width: 22px;
+  background: #ff4d2e;
+}
+
+/* Minimal dark scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Precision machined fader slider */
+input[type="range"].hw-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].hw-slider:focus {
+  outline: none;
+}
+input[type="range"].hw-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--slider-color, #ff4d2e) 0%,
+    var(--slider-color, #ff4d2e) var(--slider-pct, 0%),
+    rgba(255, 255, 255, 0.1) var(--slider-pct, 0%),
+    rgba(255, 255, 255, 0.1) 100%
+  );
+}
+input[type="range"].hw-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 9999px;
+  background: #fafafa;
+  border: 2px solid #08080a;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.2);
+  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.12s ease;
+}
+input[type="range"].hw-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.16);
+  background: #ffffff;
+}
+input[type="range"].hw-slider:active::-webkit-slider-thumb {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 4px rgba(255, 77, 46, 0.24);
+}
+
+/* Precision Gamepad UI Navigation Focus Ring */
+[data-gp-focus="true"] {
+  outline: 2px solid #ff4d2e !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(255, 77, 46, 0.18) !important;
+  position: relative;
+  z-index: 10;
+  transition: outline-color 0.12s ease, box-shadow 0.12s ease;
+}
+input[type="range"][data-gp-focus="true"] {
+  border-radius: 8px;
+  outline-offset: 4px;
+}

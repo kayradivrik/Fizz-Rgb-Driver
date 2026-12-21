@@ -1,0 +1,262 @@
+export interface StickAxes {
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  lt: number;
+  rt: number;
+}
+
+export interface PollingMetrics {
+  hz: number;
+  peakHz: number;
+  avgMs: number;
+  minMs: number;
+}
+
+export interface RumbleState {
+  left: number;
+  right: number;
+  pattern: number;
+}
+
+export interface HardwareInfo {
+  found: boolean;
+  vid: string;
+  pid: string;
+  fw: string;
+  serial: string;
+  product: string;
+  vendorHid: boolean;
+}
+
+export interface K617HardwareState {
+  found: boolean;
+  vid: string;
+  pid: string;
+  fw: string;
+  rgbReady: boolean;
+  pressedHi: number;
+  pressedLo: number;
+  audioPeak?: number;
+}
+
+export interface MouseTelemetry {
+  hz: number;
+  peakHz: number;
+  avgMs: number;
+  minMs: number;
+  buttons: number;
+  clicks: number;
+  lastGapMs: number;
+  minGapMs: number;
+  dblWarn: number;
+  countsX: number;
+  countsY: number;
+  dist: number;
+  wheel: number;
+  found: boolean;
+  vid: string;
+  pid: string;
+  fw: string;
+  product: string;
+}
+
+export interface ControllerState {
+  type: 'state';
+  connected: boolean;
+  slot: number;
+  packet: number;
+  buttons: number;
+  raw: StickAxes;
+  proc: StickAxes;
+  polling: PollingMetrics;
+  rumble: RumbleState;
+  desktopMode: boolean;
+  hw: HardwareInfo;
+  kbd?: K617HardwareState;
+  mouse?: MouseTelemetry;
+}
+
+export type CurveType = 0 | 1 | 2 | 3 | 4;
+
+export interface TuningSettings {
+  lInner: number;
+  lOuter: number;
+  lCurve: CurveType;
+  lGamma: number;
+  lInvX: boolean;
+  lInvY: boolean;
+  rInner: number;
+  rOuter: number;
+  rCurve: CurveType;
+  rGamma: number;
+  rInvX: boolean;
+  rInvY: boolean;
+  ltDead: number;
+  ltHair: number;
+  rtDead: number;
+  rtHair: number;
+  swapSticks: boolean;
+  rumbleScale: number;
+}
+
+export type ActionType = 0 | 1 | 2 | 3 | 4 | 5;
+
+export interface ButtonBinding {
+  actionType: ActionType;
+  vk1: number;
+  vk2: number;
+  vk3: number;
+  label: string;
+  turboHz: number;
+  turboToggle: boolean;
+  macroId: number;
+  launchTarget: string;
+}
+
+export interface MacroStep {
+  id: string;
+  stepType: 1 | 2 | 3 | 4 | 5 | 6;
+  vk: number;
+  label: string;
+  delayMs: number;
+  text?: string;
+}
+
+export interface MacroDefinition {
+  id: number;
+  name: string;
+  repeatCount: number;
+  toggleLoop?: boolean;
+  steps: MacroStep[];
+}
+
+export interface DesktopSettings {
+  enabled: boolean;
+  cursorSpeed: number;
+  scrollSpeed: number;
+  accel: number;
+  comboToggle: boolean;
+}
+
+export interface K617RgbSettings {
+  mode: number; // 0..27
+  brightness: number;
+  speed: number;
+  direction: number;
+  primaryColor: string;
+  secondaryColor: string;
+  tertiaryColor: string;
+  targetFps: number;
+  idleMinutes: number;
+  audioSensitivity: number;
+  perKey: Record<string, [number, number, number]>;
+}
+
+export interface K617HotkeyBind {
+  id: string;
+  enabled: boolean;
+  triggerVk: number;
+  triggerLabel: string;
+  modCtrl: boolean;
+  modAlt: boolean;
+  modShift: boolean;
+  actionType: ActionType;
+  vk1: number;
+  vk2: number;
+  vk3: number;
+  label: string;
+  turboHz: number;
+  macroId: number;
+  launchTarget: string;
+}
+
+export interface K617ProfileItem {
+  id: string;
+  file?: string;
+  name: string;
+  colors: Record<string, [number, number, number]>;
+}
+
+export interface MouseButtonBind {
+  actionType: 0 | 1 | 3 | 4 | 5 | 6; // 0=default, 1=key/PTT, 3=media, 4=macro, 5=launch, 6=block/disable
+  vk1: number;
+  vk2: number;
+  vk3: number;
+  label: string;
+  macroId: number;
+  launchTarget: string;
+}
+
+export interface AutoProfileRule {
+  id: string;
+  enabled: boolean;
+  exe: string; // e.g. "cs2.exe"
+  label: string;
+  gamepadProfileId: string; // '' = don't change
+  k617ProfileId: string; // '' = don't change, or profile id (e.g. 'cs2_competitive')
+  k617Mode: number; // -1 = use profile per-key if set, else mode 0..27
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  accent: string;
+  description: string;
+  tuning: TuningSettings;
+  bindings: Record<number, ButtonBinding>;
+}
+
+export interface AppConfig {
+  activeProfileId: string;
+  profiles: Profile[];
+  macros: MacroDefinition[];
+  desktop: DesktopSettings;
+  k617Rgb: K617RgbSettings;
+  k617Binds: K617HotkeyBind[];
+  mouseBinds: Record<number, MouseButtonBind>; // 0=X1 (Back), 1=X2 (Forward), 2=MMB
+  autoProfileEnabled: boolean;
+  autoProfileRules: AutoProfileRule[];
+  osdEnabled: boolean;
+}
+
+export type TabId =
+  | 'tester'
+  | 'tuning'
+  | 'remap'
+  | 'desktop'
+  | 'k617_rgb'
+  | 'k617_keys'
+  | 'mouse'
+  | 'macros'
+  | 'automation'
+  | 'hardware';
+
+declare global {
+  interface Window {
+    shooter3?: {
+      sendCommand: (cmd: string) => Promise<boolean>;
+      getState: () => Promise<ControllerState | null>;
+      onEngineMessage: (cb: (msg: any) => void) => () => void;
+      onTrayToggleDesktop: (cb: () => void) => () => void;
+      showOsd: (p: { title: string; subtitle?: string; accent?: string }) => Promise<boolean>;
+      loadConfig: () => Promise<AppConfig | null>;
+      saveConfig: (data: AppConfig) => Promise<boolean>;
+      minimize: () => Promise<void>;
+      maximize: () => Promise<void>;
+      hideToTray: () => Promise<void>;
+      quit: () => Promise<void>;
+      openExternal: (url: string) => Promise<void>;
+      listK617Profiles: () => Promise<K617ProfileItem[]>;
+      saveK617Profile: (p: { id?: string; name: string; colors: Record<string, [number, number, number]> }) => Promise<{ ok: boolean; id?: string }>;
+      deleteK617Profile: (id: string) => Promise<boolean>;
+      sendK617Firmware: (p: { effectName: string; color?: [number, number, number]; speed: number; brightness: number }) => Promise<boolean>;
+      getAutostart: () => Promise<boolean>;
+      setAutostart: (en: boolean) => Promise<boolean>;
+      exportBackup: (cfg: AppConfig) => Promise<{ ok: boolean; path?: string }>;
+      importBackup: () => Promise<{ ok: boolean; config?: Partial<AppConfig> | null }>;
+      createShortcut: () => Promise<{ ok: boolean; path?: string }>;
+    };
+  }
+}
