@@ -20,12 +20,14 @@ import {
   LayoutDashboard,
   Volume2,
   Crosshair,
+  Zap,
 } from 'lucide-react';
 import {
   AppConfig,
   AudioRumbleSettings,
   ControllerState,
   DesktopSettings,
+  EsportsSettings,
   K617HotkeyBind,
   K617RgbSettings,
   MacroDefinition,
@@ -36,6 +38,7 @@ import {
 import { DEFAULT_CONFIG, DEFAULT_TUNING } from './constants';
 import { DEFAULT_K617_BINDS, DEFAULT_K617_RGB, K617_KEYS, encodePerKeyHex, hexToRgb } from './k617Constants';
 import { HomeDashboardTab } from './components/HomeDashboardTab';
+import { EsportsTab } from './components/EsportsTab';
 import { AudioMixerTab } from './components/AudioMixerTab';
 import { AimLabTab } from './components/AimLabTab';
 import { LiveTesterTab } from './components/LiveTesterTab';
@@ -56,6 +59,7 @@ type DeviceSpace = 'home' | 'shooter3' | 'k617' | 'viper' | 'studio';
 const SPACE_NAV: Record<DeviceSpace, { id: TabId; label: string; icon: any }[]> = {
   home: [
     { id: 'home', label: 'Sistem & Sahneler', icon: LayoutDashboard },
+    { id: 'esports', label: 'E-Spor Merkezi', icon: Zap },
     { id: 'mixer', label: 'Ses Mikseri', icon: Volume2 },
     { id: 'hardware', label: 'Cihaz Özeti', icon: Cpu },
   ],
@@ -111,6 +115,14 @@ function hydrateConfig(raw: Partial<AppConfig> | null | undefined): AppConfig {
     osdEnabled: raw.osdEnabled ?? DEFAULT_CONFIG.osdEnabled,
     audioRumble: raw.audioRumble ?? DEFAULT_CONFIG.audioRumble,
     activeSceneId: raw.activeSceneId ?? '',
+    esports: {
+      ...DEFAULT_CONFIG.esports,
+      ...(raw.esports || {}),
+      hud: {
+        ...DEFAULT_CONFIG.esports.hud,
+        ...(raw.esports?.hud || {}),
+      },
+    },
   };
 }
 
@@ -121,6 +133,8 @@ export default function App() {
   const [configLoaded, setConfigLoaded] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState(-1);
   const [foregroundExe, setForegroundExe] = useState('');
+  const [autoEsportsActive, setAutoEsportsActive] = useState(false);
+  const savedK617ModeRef = useRef<number | null>(null);
 
   // Live Keyboard Heatmap + WPM/APM
   const [keyCounts, setKeyCounts] = useState<number[]>(() => Array(61).fill(0));
@@ -355,11 +369,65 @@ export default function App() {
       updateConfig((prev) => ({ ...prev, desktop: { ...prev.desktop, enabled: !prev.desktop.enabled } }));
     });
 
+    const unsubHud = window.shooter3?.onHudToggled((enabled) => {
+      updateConfig((prev) => ({
+        ...prev,
+        esports: { ...prev.esports, hud: { ...prev.esports.hud, enabled } },
+      }));
+    });
+
     return () => {
       unsub?.();
       unsubTray?.();
+      unsubHud?.();
     };
   }, [notifyOsd, updateConfig]);
+
+  // Detect configured competitive game foreground for automatic E-Spor Mode
+  useEffect(() => {
+    if (!configLoaded) return;
+    if (!config.esports.autoOnGame || !foregroundExe) {
+      setAutoEsportsActive(false);
+      return;
+    }
+    const lower = foregroundExe.toLowerCase();
+    const isGame = config.esports.gameExes.some((g) => g.toLowerCase() === lower);
+    setAutoEsportsActive(isGame);
+  }, [configLoaded, config.esports.autoOnGame, config.esports.gameExes, foregroundExe]);
+
+  // Apply 0.5ms Timer, Zero-Overhead Mode, and static K617 override when E-Spor mode is active
+  const esportsEffective = config.esports.enabled || autoEsportsActive;
+  useEffect(() => {
+    if (!configLoaded) return;
+    window.shooter3?.setTimerLock(esportsEffective && config.esports.lockTimer05);
+    window.shooter3?.setZeroOverhead(esportsEffective && config.esports.zeroOverhead);
+
+    if (esportsEffective && config.esports.staticK617InGame) {
+      const curMode = configRef.current.k617Rgb.mode;
+      // Pause animated modes (>2 and !=23) to static mode 1 for 0% USB/CPU load
+      if (curMode > 2 && curMode !== 23) {
+        if (savedK617ModeRef.current === null) savedK617ModeRef.current = curMode;
+        updateConfig((prev) => ({ ...prev, k617Rgb: { ...prev.k617Rgb, mode: 1 } }));
+      }
+    } else if (!esportsEffective && savedK617ModeRef.current !== null) {
+      const restoreMode = savedK617ModeRef.current;
+      savedK617ModeRef.current = null;
+      updateConfig((prev) => ({ ...prev, k617Rgb: { ...prev.k617Rgb, mode: restoreMode } }));
+    }
+  }, [
+    configLoaded,
+    esportsEffective,
+    config.esports.lockTimer05,
+    config.esports.zeroOverhead,
+    config.esports.staticK617InGame,
+    updateConfig,
+  ]);
+
+  // Sync Mini Performance HUD & Global Hotkey
+  useEffect(() => {
+    if (!configLoaded) return;
+    window.shooter3?.configureHud(config.esports.hud);
+  }, [configLoaded, config.esports.hud]);
 
   // GSAP Clean Subtle Panel Entrance
   useEffect(() => {
@@ -714,7 +782,7 @@ export default function App() {
           </div>
 
           <div className="pt-3 border-t border-white/[0.05] flex items-center justify-between text-[11px] text-zinc-600">
-            <span className="font-mono">v5.0</span>
+            <span className="font-mono">v5.1</span>
             <button onClick={() => window.shooter3?.quit()} className="hover:text-zinc-200 transition cursor-pointer">
               Çıkış
             </button>
@@ -734,6 +802,22 @@ export default function App() {
                     config={config}
                     onApplyScene={handleApplyScene}
                     onNavigate={setTab}
+                  />
+                )}
+                {tab === 'esports' && (
+                  <EsportsTab
+                    esports={config.esports}
+                    foregroundExe={foregroundExe}
+                    autoEsportsActive={autoEsportsActive}
+                    onChangeEsports={(esports: EsportsSettings) => updateConfig((prev) => ({ ...prev, esports }))}
+                    onToggleMasterEsports={(enabled) => {
+                      updateConfig((prev) => ({ ...prev, esports: { ...prev.esports, enabled } }));
+                      notifyOsd(
+                        enabled ? 'E-Spor Modu · AKTİF' : 'E-Spor Modu · KAPALI',
+                        enabled ? '0.5 ms Zamanlayıcı · Sıfır Yük Modu' : 'Standart çalışma moduna dönüldü',
+                        enabled ? '#34d399' : '#71717a'
+                      );
+                    }}
                   />
                 )}
                 {tab === 'mixer' && <AudioMixerTab />}

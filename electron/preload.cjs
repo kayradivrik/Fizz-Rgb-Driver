@@ -34,4 +34,19 @@ contextBridge.exposeInMainWorld('shooter3', {
   listAudioSessions: () => ipcRenderer.invoke('audio:list-sessions'),
   setAppVolume: (p) => ipcRenderer.invoke('audio:set-volume', p),
   setAppMute: (p) => ipcRenderer.invoke('audio:set-mute', p),
+  // E-Spor Performans & Düşük Gecikme Merkezi
+  getTimerResolution: () => ipcRenderer.invoke('esports:get-timer'),
+  setTimerLock: (en) => ipcRenderer.invoke('esports:set-timer', en),
+  setZeroOverhead: (en) => ipcRenderer.invoke('esports:set-zero-overhead', en),
+  runHealthCheck: () => ipcRenderer.invoke('esports:health-check'),
+  fixHealthItem: (id) => ipcRenderer.invoke('esports:fix-item', id),
+  listHeavyApps: () => ipcRenderer.invoke('esports:list-heavy-apps'),
+  closeHeavyApps: (procs) => ipcRenderer.invoke('esports:close-apps', procs),
+  configureHud: (cfg) => ipcRenderer.invoke('hud:configure', cfg),
+  getHudConfig: () => ipcRenderer.invoke('hud:get-config'),
+  onHudToggled: (cb) => {
+    const handler = (_event, enabled) => cb(enabled);
+    ipcRenderer.on('hud:toggled', handler);
+    return () => ipcRenderer.removeListener('hud:toggled', handler);
+  },
 });

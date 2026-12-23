@@ -278,6 +278,26 @@ export const DEFAULT_CONFIG: AppConfig = {
   mouseBinds: {},
   audioRumble: { enabled: false, threshold: 35, strength: 65 },
   activeSceneId: '',
+  esports: {
+    enabled: false,
+    autoOnGame: true,
+    lockTimer05: true,
+    zeroOverhead: true,
+    staticK617InGame: true,
+    gameExes: [
+      'FortniteClient-Win64-Shipping.exe',
+      'cs2.exe',
+      'VALORANT-Win64-Shipping.exe',
+      'r5apex.exe',
+      'RocketLeague.exe',
+    ],
+    hud: {
+      enabled: false,
+      corner: 'top-left',
+      opacity: 92,
+      hotkey: 'Alt+Shift+H',
+    },
+  },
   autoProfileEnabled: true,
   osdEnabled: true,
   autoProfileRules: [

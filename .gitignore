@@ -7,3 +7,4 @@ Thumbs.db
 native/*.o
 native/shooter3-engine.exe
 native/mixer.exe
+native/timer05.exe

@@ -194,6 +194,54 @@ export interface AudioSessionItem {
   active: boolean;
 }
 
+export interface TimerResolutionState {
+  ok: boolean;
+  locked: boolean;
+  maxMs: number;
+  minMs: number;
+  currentMs: number;
+}
+
+export interface HealthCheckItem {
+  id: string;
+  title: string;
+  status: 'ok' | 'warn' | 'info';
+  value: string;
+  detail: string;
+  fixable: boolean;
+}
+
+export interface HealthCheckReport {
+  items: HealthCheckItem[];
+  timer: TimerResolutionState;
+  fortniteRunning: boolean;
+  zeroOverhead: boolean;
+}
+
+export interface HeavyAppItem {
+  proc: string;
+  label: string;
+  count: number;
+  memMb: number;
+}
+
+export interface HudSettings {
+  enabled: boolean;
+  corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  opacity: number;
+  hotkey: string;
+}
+
+export interface EsportsSettings {
+  enabled: boolean;
+  autoOnGame: boolean;
+  lockTimer05: boolean;
+  zeroOverhead: boolean;
+  staticK617InGame: boolean;
+  gameExes: string[];
+  hud: HudSettings;
+}
+
 export interface K617HotkeyBind {
   id: string;
   enabled: boolean;
@@ -258,6 +306,7 @@ export interface AppConfig {
   mouseBinds: Record<number, MouseButtonBind>;
   audioRumble: AudioRumbleSettings;
   activeSceneId: string;
+  esports: EsportsSettings;
   autoProfileEnabled: boolean;
   autoProfileRules: AutoProfileRule[];
   osdEnabled: boolean;
@@ -265,6 +314,7 @@ export interface AppConfig {
 
 export type TabId =
   | 'home'
+  | 'esports'
   | 'tester'
   | 'tuning'
   | 'remap'
@@ -308,6 +358,16 @@ declare global {
       listAudioSessions: () => Promise<AudioSessionItem[]>;
       setAppVolume: (p: { pid: number; volume: number }) => Promise<boolean>;
       setAppMute: (p: { pid: number; muted: boolean }) => Promise<boolean>;
+      getTimerResolution: () => Promise<TimerResolutionState>;
+      setTimerLock: (en: boolean) => Promise<TimerResolutionState>;
+      setZeroOverhead: (en: boolean) => Promise<boolean>;
+      runHealthCheck: () => Promise<HealthCheckReport>;
+      fixHealthItem: (id: string) => Promise<{ ok: boolean; error?: string }>;
+      listHeavyApps: () => Promise<HeavyAppItem[]>;
+      closeHeavyApps: (procs: string[]) => Promise<{ ok: boolean; freedMb: number; closed: string[] }>;
+      configureHud: (cfg: Partial<HudSettings>) => Promise<HudSettings>;
+      getHudConfig: () => Promise<HudSettings>;
+      onHudToggled: (cb: (enabled: boolean) => void) => () => void;
     };
   }
 }
