@@ -36,13 +36,27 @@ function getMixerPath() {
   return path.join(BASE_ASSET_DIR, 'native', 'mixer.exe');
 }
 
+function createAppIcon(size = 0) {
+  const candidates = [
+    path.join(__dirname, 'icon.png'),
+    path.join(BASE_ASSET_DIR, 'build', 'icon.png'),
+    path.join(BASE_ASSET_DIR, 'k617-assets', 'icon.ico'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        const img = nativeImage.createFromBuffer(fs.readFileSync(p));
+        if (!img.isEmpty()) {
+          return size > 0 ? img.resize({ width: size, height: size, quality: 'best' }) : img;
+        }
+      }
+    } catch {}
+  }
+  return nativeImage.createEmpty();
+}
+
 function createTrayIcon() {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-    <rect width="32" height="32" rx="7" fill="#0a0a0b"/>
-    <rect x="1" y="1" width="30" height="30" rx="6" fill="none" stroke="#27272a" stroke-width="1.5"/>
-    <circle cx="16" cy="16" r="6" fill="#ff4d2e"/>
-  </svg>`;
-  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+  return createAppIcon(32);
 }
 
 /* ---- Sleek Click-Through In-Game Mini OSD Overlay ---- */
@@ -232,7 +246,7 @@ function updateTrayMenu() {
       },
     },
     {
-      label: 'Tüm Makro Döngülerini & Titreşimi Durdur',
+      label: 'Tüm Makro Döngülerini && Titreşimi Durdur',
       click: () => {
         sendEngineCommand('STOP_MACROS');
         sendEngineCommand('PATTERN stop');
@@ -261,7 +275,7 @@ function createWindow() {
     frame: false,
     titleBarStyle: 'hidden',
     show: !startHidden,
-    icon: createTrayIcon(),
+    icon: createAppIcon(256),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
