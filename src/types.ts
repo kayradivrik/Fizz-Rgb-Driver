@@ -324,6 +324,7 @@ export interface AppConfig {
 export type TabId =
   | 'home'
   | 'esports'
+  | 'zen'
   | 'tester'
   | 'tuning'
   | 'remap'

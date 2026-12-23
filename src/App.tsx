@@ -21,6 +21,7 @@ import {
   Volume2,
   Crosshair,
   Zap,
+  Moon,
 } from 'lucide-react';
 import {
   AppConfig,
@@ -39,6 +40,7 @@ import { DEFAULT_CONFIG, DEFAULT_TUNING } from './constants';
 import { DEFAULT_K617_BINDS, DEFAULT_K617_RGB, K617_KEYS, encodePerKeyHex, hexToRgb } from './k617Constants';
 import { HomeDashboardTab } from './components/HomeDashboardTab';
 import { EsportsTab } from './components/EsportsTab';
+import { ZenTab } from './components/ZenTab';
 import { AudioMixerTab } from './components/AudioMixerTab';
 import { AimLabTab } from './components/AimLabTab';
 import { LiveTesterTab } from './components/LiveTesterTab';
@@ -60,6 +62,7 @@ const SPACE_NAV: Record<DeviceSpace, { id: TabId; label: string; icon: any }[]> 
   home: [
     { id: 'home', label: 'Sistem & Sahneler', icon: LayoutDashboard },
     { id: 'esports', label: 'E-Spor Merkezi', icon: Zap },
+    { id: 'zen', label: 'Kafa Dinleme', icon: Moon },
     { id: 'mixer', label: 'Ses Mikseri', icon: Volume2 },
     { id: 'hardware', label: 'Cihaz Özeti', icon: Cpu },
   ],
@@ -818,6 +821,13 @@ export default function App() {
                         enabled ? '#34d399' : '#71717a'
                       );
                     }}
+                  />
+                )}
+                {tab === 'zen' && (
+                  <ZenTab
+                    k617Rgb={config.k617Rgb}
+                    onChangeK617Rgb={(k617Rgb: K617RgbSettings) => updateConfig((prev) => ({ ...prev, k617Rgb }))}
+                    sendCommand={sendCommand}
                   />
                 )}
                 {tab === 'mixer' && <AudioMixerTab />}
