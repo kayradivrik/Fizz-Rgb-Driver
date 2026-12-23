@@ -10,8 +10,10 @@ import {
   Clock,
   CheckCircle2,
   Wrench,
+  HardDrive,
 } from 'lucide-react';
 import {
+  CacheCategoryItem,
   EsportsSettings,
   HealthCheckReport,
   HeavyAppItem,
@@ -44,6 +46,27 @@ export const EsportsTab: React.FC<Props> = ({
   const [fixingId, setFixingId] = useState<string>('');
   const [cleaningRam, setCleaningRam] = useState(false);
   const [cleanNotice, setCleanNotice] = useState('');
+  const [caches, setCaches] = useState<CacheCategoryItem[]>([]);
+  const [selectedCaches, setSelectedCaches] = useState<Record<string, boolean>>({});
+  const [scanningCache, setScanningCache] = useState(false);
+  const [cleaningCache, setCleaningCache] = useState(false);
+  const [cacheNotice, setCacheNotice] = useState('');
+
+  const scanCaches = useCallback(async () => {
+    setScanningCache(true);
+    const list = await window.shooter3?.scanSystemCaches();
+    if (list) {
+      setCaches(list);
+      setSelectedCaches((prev) => {
+        const next: Record<string, boolean> = {};
+        for (const c of list) {
+          next[c.id] = prev[c.id] !== undefined ? prev[c.id] : c.defaultChecked;
+        }
+        return next;
+      });
+    }
+    setScanningCache(false);
+  }, []);
 
   const refreshAll = useCallback(async () => {
     setLoadingHealth(true);
@@ -71,7 +94,25 @@ export const EsportsTab: React.FC<Props> = ({
 
   useEffect(() => {
     refreshAll();
-  }, [refreshAll, esports.enabled, esports.lockTimer05]);
+    scanCaches();
+  }, [refreshAll, scanCaches, esports.enabled, esports.lockTimer05]);
+
+  const handleCleanCaches = async () => {
+    const ids = Object.entries(selectedCaches)
+      .filter(([, checked]) => checked)
+      .map(([id]) => id);
+    if (ids.length === 0) return;
+    setCleaningCache(true);
+    const res = await window.shooter3?.cleanSystemCaches(ids);
+    if (res?.ok) {
+      setCacheNotice(
+        `${res.deletedFiles} dosya silindi · ${res.freedMb.toFixed(1)} MB alan açıldı (kilitli dosyalar güvenle atlandı)`
+      );
+      setTimeout(() => setCacheNotice(''), 5000);
+    }
+    await scanCaches();
+    setCleaningCache(false);
+  };
 
   const handleFix = async (id: string) => {
     setFixingId(id);
@@ -104,6 +145,8 @@ export const EsportsTab: React.FC<Props> = ({
   const okCount = health?.items.filter((i) => i.status === 'ok').length ?? 0;
   const totalChecks = health?.items.length ?? 0;
   const selectedMb = heavyApps.reduce((sum, a) => sum + (selectedProcs[a.proc] ? a.memMb : 0), 0);
+  const selectedCacheMb = caches.reduce((sum, c) => sum + (selectedCaches[c.id] ? c.sizeMb : 0), 0);
+  const totalCacheMb = caches.reduce((sum, c) => sum + c.sizeMb, 0);
 
   return (
     <div className="space-y-6 pb-8">
@@ -365,7 +408,85 @@ export const EsportsTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Row 2: Config Doctor (System Health Check) */}
+      {/* Row 2: System Cache Cleaner */}
+      <div className="hw-panel rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <HardDrive className="w-4 h-4 text-[#FF4D2E]" />
+            <div>
+              <h2 className="text-[13.5px] font-semibold text-zinc-100">Sistem Önbelleği Temizleyici</h2>
+              <p className="text-[11px] text-zinc-500">
+                Toplam <span className="font-mono tnum text-zinc-300">{totalCacheMb.toFixed(1)} MB</span> önbellek tespit edildi · Kişisel dosyalara ve oturumlara dokunmaz
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={scanCaches}
+              disabled={scanningCache}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0a0a0c] hover:bg-[#191920] border border-white/[0.08] text-zinc-300 text-[12px] cursor-pointer transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${scanningCache ? 'animate-spin' : ''}`} />
+              Tara
+            </button>
+            <button
+              onClick={handleCleanCaches}
+              disabled={cleaningCache || selectedCacheMb <= 0}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#FF4D2E] hover:bg-[#ff6247] disabled:opacity-40 text-black font-semibold text-[12px] cursor-pointer transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {cleaningCache
+                ? 'Temizleniyor...'
+                : `Seçili Önbelleği Temizle (${selectedCacheMb.toFixed(1)} MB)`}
+            </button>
+          </div>
+        </div>
+
+        {cacheNotice && (
+          <div className="rounded-xl px-3.5 py-2.5 bg-emerald-500/10 border border-emerald-500/25 text-[12px] text-emerald-400 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{cacheNotice}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {caches.map((c) => {
+            const checked = Boolean(selectedCaches[c.id]);
+            return (
+              <label
+                key={c.id}
+                className={`rounded-xl p-3.5 border flex flex-col justify-between gap-2 cursor-pointer transition ${
+                  checked
+                    ? 'bg-[#17171d] border-[#FF4D2E]/45'
+                    : 'bg-[#0a0a0c] border-white/[0.06] hover:border-white/15'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => setSelectedCaches((prev) => ({ ...prev, [c.id]: e.target.checked }))}
+                      className="accent-[#FF4D2E] mt-0.5 cursor-pointer"
+                    />
+                    <span className="text-[12px] font-semibold text-zinc-100 leading-snug">{c.label}</span>
+                  </div>
+                  <span className="text-[11px] font-mono tnum text-[#FF4D2E] shrink-0">
+                    {c.sizeMb.toFixed(1)} MB
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pl-5">
+                  <span className="text-[10.5px] text-zinc-500 leading-snug">{c.note}</span>
+                  <span className="text-[10px] font-mono tnum text-zinc-600 shrink-0">{c.files} dosya</span>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Row 3: Config Doctor (System Health Check) */}
       <div className="hw-panel rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">

@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('shooter3', {
   fixHealthItem: (id) => ipcRenderer.invoke('esports:fix-item', id),
   listHeavyApps: () => ipcRenderer.invoke('esports:list-heavy-apps'),
   closeHeavyApps: (procs) => ipcRenderer.invoke('esports:close-apps', procs),
+  scanSystemCaches: () => ipcRenderer.invoke('esports:scan-caches'),
+  cleanSystemCaches: (ids) => ipcRenderer.invoke('esports:clean-caches', ids),
   configureHud: (cfg) => ipcRenderer.invoke('hud:configure', cfg),
   getHudConfig: () => ipcRenderer.invoke('hud:get-config'),
   onHudToggled: (cb) => {

@@ -1303,3 +1303,182 @@ ipcMain.handle('esports:close-apps', async (_ev, procNames) => {
   `);
   return res || { ok: true, freedMb: 0, closed: filtered };
 });
+
+/* ---- Safe System Cache Scanner & Cleaner (Pure Node FS, Zero Registry Risk) ---- */
+function getCacheCategories() {
+  const localApp = process.env.LOCALAPPDATA || '';
+  const appData = process.env.APPDATA || '';
+  const winDir = process.env.SystemRoot || 'C:\\Windows';
+  const tempDir = os.tmpdir();
+
+  const epicWebDirs = [];
+  const epicSaved = path.join(localApp, 'EpicGamesLauncher', 'Saved');
+  try {
+    if (fs.existsSync(epicSaved)) {
+      for (const entry of fs.readdirSync(epicSaved)) {
+        if (/^webcache/i.test(entry)) epicWebDirs.push(path.join(epicSaved, entry));
+      }
+    }
+  } catch {}
+
+  return [
+    {
+      id: 'user_temp',
+      label: 'Kullanıcı Geçici Dosyaları (%TEMP%)',
+      note: 'Eski kurulum ve uygulama artıkları — her zaman güvenle temizlenir',
+      defaultChecked: true,
+      paths: [tempDir],
+    },
+    {
+      id: 'win_temp',
+      label: 'Windows Sistem Temp',
+      note: 'Erişilebilir sistem geçici dosyaları (kilitli olanlar atlanır)',
+      defaultChecked: true,
+      paths: [path.join(winDir, 'Temp')],
+    },
+    {
+      id: 'crash_dumps',
+      label: 'Crash Dumps & Hata Raporları',
+      note: 'Çöken uygulamalardan kalan .dmp dosyaları',
+      defaultChecked: true,
+      paths: [
+        path.join(localApp, 'CrashDumps'),
+        path.join(localApp, 'Microsoft', 'Windows', 'WER', 'ReportArchive'),
+      ],
+    },
+    {
+      id: 'app_webcache',
+      label: 'Discord & Epic Web Önbelleği',
+      note: 'Sadece görsel/web cache (giriş oturumlarına dokunmaz)',
+      defaultChecked: true,
+      paths: [
+        path.join(appData, 'discord', 'Cache', 'Cache_Data'),
+        path.join(appData, 'discord', 'Code Cache'),
+        path.join(appData, 'discord', 'GPUCache'),
+        ...epicWebDirs,
+      ],
+    },
+    {
+      id: 'dx_shader',
+      label: 'DirectX Shader Önbelleği',
+      note: 'İsteğe bağlı — temizlenince ilk oyunda shader yeniden derlenir',
+      defaultChecked: false,
+      paths: [path.join(localApp, 'D3DSCache')],
+    },
+    {
+      id: 'nv_shader',
+      label: 'NVIDIA DX / GL Shader Önbelleği',
+      note: 'İsteğe bağlı — takılma/sürücü güncellemesi sonrası önerilir',
+      defaultChecked: false,
+      paths: [
+        path.join(localApp, 'NVIDIA', 'DXCache'),
+        path.join(localApp, 'NVIDIA', 'GLCache'),
+      ],
+    },
+  ];
+}
+
+function walkDirStats(dirPath, depth = 0) {
+  let bytes = 0;
+  let files = 0;
+  if (depth > 8 || !dirPath || !fs.existsSync(dirPath)) return { bytes, files };
+  let entries;
+  try {
+    entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    return { bytes, files };
+  }
+  for (const ent of entries) {
+    const full = path.join(dirPath, ent.name);
+    try {
+      if (ent.isSymbolicLink()) continue;
+      if (ent.isDirectory()) {
+        const sub = walkDirStats(full, depth + 1);
+        bytes += sub.bytes;
+        files += sub.files;
+      } else if (ent.isFile()) {
+        const st = fs.statSync(full);
+        bytes += st.size;
+        files += 1;
+      }
+    } catch {
+      // skip inaccessible
+    }
+  }
+  return { bytes, files };
+}
+
+function cleanDirContents(dirPath) {
+  let freedBytes = 0;
+  let deletedFiles = 0;
+  if (!dirPath || !fs.existsSync(dirPath)) return { freedBytes, deletedFiles };
+  let entries;
+  try {
+    entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    return { freedBytes, deletedFiles };
+  }
+  for (const ent of entries) {
+    const full = path.join(dirPath, ent.name);
+    try {
+      if (ent.isSymbolicLink()) continue;
+      if (ent.isDirectory()) {
+        const sub = cleanDirContents(full);
+        freedBytes += sub.freedBytes;
+        deletedFiles += sub.deletedFiles;
+        try {
+          fs.rmdirSync(full);
+        } catch {}
+      } else if (ent.isFile()) {
+        const st = fs.statSync(full);
+        fs.unlinkSync(full);
+        freedBytes += st.size;
+        deletedFiles += 1;
+      }
+    } catch {
+      // file in use / permission denied -> safely skip
+    }
+  }
+  return { freedBytes, deletedFiles };
+}
+
+ipcMain.handle('esports:scan-caches', () => {
+  const cats = getCacheCategories();
+  return cats.map((c) => {
+    let bytes = 0;
+    let files = 0;
+    for (const p of c.paths) {
+      const st = walkDirStats(p);
+      bytes += st.bytes;
+      files += st.files;
+    }
+    return {
+      id: c.id,
+      label: c.label,
+      note: c.note,
+      defaultChecked: c.defaultChecked,
+      sizeMb: Number((bytes / 1048576).toFixed(1)),
+      files,
+    };
+  });
+});
+
+ipcMain.handle('esports:clean-caches', (_ev, ids) => {
+  if (!Array.isArray(ids) || ids.length === 0) return { ok: true, freedMb: 0, deletedFiles: 0 };
+  const wanted = new Set(ids.map((x) => String(x)));
+  const cats = getCacheCategories().filter((c) => wanted.has(c.id));
+  let freedBytes = 0;
+  let deletedFiles = 0;
+  for (const c of cats) {
+    for (const p of c.paths) {
+      const r = cleanDirContents(p);
+      freedBytes += r.freedBytes;
+      deletedFiles += r.deletedFiles;
+    }
+  }
+  return {
+    ok: true,
+    freedMb: Number((freedBytes / 1048576).toFixed(1)),
+    deletedFiles,
+  };
+});

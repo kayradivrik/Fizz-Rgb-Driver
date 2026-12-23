@@ -225,6 +225,15 @@ export interface HeavyAppItem {
   memMb: number;
 }
 
+export interface CacheCategoryItem {
+  id: string;
+  label: string;
+  note: string;
+  defaultChecked: boolean;
+  sizeMb: number;
+  files: number;
+}
+
 export interface HudSettings {
   enabled: boolean;
   corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -365,6 +374,8 @@ declare global {
       fixHealthItem: (id: string) => Promise<{ ok: boolean; error?: string }>;
       listHeavyApps: () => Promise<HeavyAppItem[]>;
       closeHeavyApps: (procs: string[]) => Promise<{ ok: boolean; freedMb: number; closed: string[] }>;
+      scanSystemCaches: () => Promise<CacheCategoryItem[]>;
+      cleanSystemCaches: (ids: string[]) => Promise<{ ok: boolean; freedMb: number; deletedFiles: number }>;
       configureHud: (cfg: Partial<HudSettings>) => Promise<HudSettings>;
       getHudConfig: () => Promise<HudSettings>;
       onHudToggled: (cb: (enabled: boolean) => void) => () => void;
