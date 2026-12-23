@@ -10,7 +10,16 @@ let osdTimer = null;
 let tray = null;
 let engineProc = null;
 let isQuitting = false;
+let engineQuitSent = false;
 let currentState = null;
+
+// Prevent benign EPIPE crashes if parent stdio closes on Windows exit
+process.stdout?.on?.('error', (err) => {
+  if (err && err.code === 'EPIPE') return;
+});
+process.stderr?.on?.('error', (err) => {
+  if (err && err.code === 'EPIPE') return;
+});
 
 const isDev = !app.isPackaged && process.env.NODE_ENV !== 'production';
 const startHidden = process.argv.includes('--hidden');
@@ -101,29 +110,69 @@ function showOsd(title, subtitle = '', accent = '#FF4D2E') {
 }
 
 function sendEngineCommand(cmd) {
-  if (engineProc && engineProc.stdin && !engineProc.killed) {
-    try {
-      engineProc.stdin.write(cmd + '\n');
-    } catch (e) {
-      console.error('Engine stdin write failed:', e);
-    }
+  if (isQuitting && cmd !== 'QUIT') return;
+  if (
+    !engineProc ||
+    engineProc.killed ||
+    engineProc.exitCode !== null ||
+    !engineProc.stdin ||
+    engineProc.stdin.destroyed ||
+    !engineProc.stdin.writable
+  ) {
+    return;
+  }
+  try {
+    engineProc.stdin.write(cmd + '\n', () => {});
+  } catch {
+    // ignore closed pipe during shutdown
   }
 }
 
+function shutdownEngine() {
+  if (!engineProc || engineQuitSent) return;
+  engineQuitSent = true;
+  const proc = engineProc;
+  try {
+    if (proc.stdin && !proc.stdin.destroyed && proc.stdin.writable) {
+      proc.stdin.write('QUIT\n', () => {
+        try {
+          proc.stdin.end();
+        } catch {}
+      });
+    }
+  } catch {
+    // ignore
+  }
+  setTimeout(() => {
+    try {
+      if (proc && !proc.killed && proc.exitCode === null) proc.kill();
+    } catch {}
+  }, 400);
+}
+
 function startEngine() {
+  if (isQuitting) return;
   const exe = getEnginePath();
   if (!fs.existsSync(exe)) {
     console.error('Native engine not found at:', exe);
     return;
   }
 
+  engineQuitSent = false;
   engineProc = spawn(exe, [], {
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });
 
+  // Always handle pipe errors so async EPIPE never surfaces as an Uncaught Exception
+  engineProc.on('error', () => {});
+  engineProc.stdin?.on('error', () => {});
+  engineProc.stdout?.on('error', () => {});
+  engineProc.stderr?.on('error', () => {});
+
   let buffer = '';
   engineProc.stdout.on('data', (chunk) => {
+    if (isQuitting) return;
     buffer += chunk.toString('utf8');
     let nl;
     while ((nl = buffer.indexOf('\n')) !== -1) {
@@ -135,7 +184,7 @@ function startEngine() {
         if (msg.type === 'state') {
           currentState = msg;
         }
-        if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
           mainWindow.webContents.send('engine:message', msg);
         }
         if (msg.type === 'desktop_toggle') {
@@ -148,7 +197,7 @@ function startEngine() {
   });
 
   engineProc.stderr.on('data', (d) => {
-    console.error('[engine stderr]', d.toString());
+    if (!isQuitting) console.error('[engine stderr]', d.toString());
   });
 
   engineProc.on('exit', () => {
@@ -160,7 +209,7 @@ function startEngine() {
 }
 
 function updateTrayMenu() {
-  if (!tray) return;
+  if (!tray || tray.isDestroyed() || isQuitting) return;
   const desktopOn = currentState?.desktopMode ? true : false;
   const contextMenu = Menu.buildFromTemplate([
     { label: 'Gear Studio — Shooter III · K617 · Viper V3', enabled: false },
@@ -194,7 +243,7 @@ function updateTrayMenu() {
       label: 'Çıkış',
       click: () => {
         isQuitting = true;
-        sendEngineCommand('QUIT');
+        shutdownEngine();
         app.quit();
       },
     },
@@ -235,6 +284,10 @@ function createWindow() {
       mainWindow.hide();
     }
   });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
 }
 
 app.whenReady().then(() => {
@@ -244,7 +297,7 @@ app.whenReady().then(() => {
   tray = new Tray(createTrayIcon());
   tray.setToolTip('Gear Studio — Shooter III · K617 · Viper V3');
   tray.on('double-click', () => {
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
       mainWindow.focus();
     }
@@ -254,21 +307,26 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  sendEngineCommand('QUIT');
+  if (osdTimer) {
+    clearTimeout(osdTimer);
+    osdTimer = null;
+  }
+  shutdownEngine();
   if (osdWindow && !osdWindow.isDestroyed()) osdWindow.destroy();
+  if (tray && !tray.isDestroyed()) tray.destroy();
 });
 
 /* ---- Window & Engine IPC ---- */
 ipcMain.handle('window:minimize', () => mainWindow?.minimize());
 ipcMain.handle('window:maximize', () => {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
   else mainWindow.maximize();
 });
 ipcMain.handle('window:hide', () => mainWindow?.hide());
 ipcMain.handle('window:quit', () => {
   isQuitting = true;
-  sendEngineCommand('QUIT');
+  shutdownEngine();
   app.quit();
 });
 
