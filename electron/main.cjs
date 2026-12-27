@@ -2,7 +2,14 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, shell, dialog, scr
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { spawn, execFile } = require('child_process');
+const dgram = require('dgram');
+const { spawn, execFile, execFileSync } = require('child_process');
+
+/* ---- Production Single-Instance Lock ---- */
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
 
 let mainWindow = null;
 let osdWindow = null;
@@ -14,26 +21,76 @@ let registeredHudHotkey = '';
 let timerProc = null;
 let timerState = { ok: true, locked: false, maxMs: 15.625, minMs: 0.5, currentMs: 1.0 };
 let esportsZeroOverhead = false;
+let displaySavedDesktop = null;
+let displayIsStretched = false;
+let telemetryTimer = null;
 let tray = null;
 let engineProc = null;
 let isQuitting = false;
 let engineQuitSent = false;
 let currentState = null;
 
-// Prevent benign EPIPE crashes if parent stdio closes on Windows exit
+const isDev = !app.isPackaged && process.env.NODE_ENV !== 'production';
+const startHidden = process.argv.includes('--hidden');
+const USER_DATA_DIR = app.getPath('userData');
+const CONFIG_PATH = path.join(USER_DATA_DIR, 'shooter3-config.json');
+const LOGS_DIR = path.join(USER_DATA_DIR, 'logs');
+const LOG_FILE = path.join(LOGS_DIR, 'app.log');
+const ENERGY_FILE = path.join(USER_DATA_DIR, 'energy-stats.json');
+const BASE_ASSET_DIR = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+const BUNDLED_K617_PROFILES_DIR = path.join(BASE_ASSET_DIR, 'k617-assets', 'profiles');
+const K617_PROFILES_DIR = path.join(USER_DATA_DIR, 'k617-profiles');
+const K617_TEMPLATES_DIR = path.join(BASE_ASSET_DIR, 'k617-assets', 'templates');
+
+/* ---- Rotating File Crash/Event Logger ---- */
+function logToFile(level, msg) {
+  try {
+    fs.mkdirSync(LOGS_DIR, { recursive: true });
+    if (fs.existsSync(LOG_FILE)) {
+      const st = fs.statSync(LOG_FILE);
+      if (st.size > 1024 * 1024) {
+        const bak = path.join(LOGS_DIR, 'app.prev.log');
+        try { fs.unlinkSync(bak); } catch {}
+        fs.renameSync(LOG_FILE, bak);
+      }
+    }
+    const line = `[${new Date().toISOString()}] [${level}] ${String(msg)}\n`;
+    fs.appendFileSync(LOG_FILE, line, 'utf8');
+  } catch {}
+}
+
+// Prevent benign EPIPE crashes and log genuine main-process errors cleanly
 process.stdout?.on?.('error', (err) => {
   if (err && err.code === 'EPIPE') return;
 });
 process.stderr?.on?.('error', (err) => {
   if (err && err.code === 'EPIPE') return;
 });
+process.on('uncaughtException', (err) => {
+  if (err && err.code === 'EPIPE') return;
+  logToFile('UNCAUGHT', err?.stack || String(err));
+});
+process.on('unhandledRejection', (reason) => {
+  logToFile('REJECTION', reason?.stack || String(reason));
+});
 
-const isDev = !app.isPackaged && process.env.NODE_ENV !== 'production';
-const startHidden = process.argv.includes('--hidden');
-const CONFIG_PATH = path.join(app.getPath('userData'), 'shooter3-config.json');
-const BASE_ASSET_DIR = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
-const K617_PROFILES_DIR = path.join(BASE_ASSET_DIR, 'k617-assets', 'profiles');
-const K617_TEMPLATES_DIR = path.join(BASE_ASSET_DIR, 'k617-assets', 'templates');
+/* ---- Seed Writable User K617 Profiles Directory (Fixes Program Files EACCES) ---- */
+function seedK617UserProfiles() {
+  try {
+    fs.mkdirSync(K617_PROFILES_DIR, { recursive: true });
+    if (fs.existsSync(BUNDLED_K617_PROFILES_DIR)) {
+      const files = fs.readdirSync(BUNDLED_K617_PROFILES_DIR).filter((f) => f.endsWith('.json'));
+      for (const f of files) {
+        const dest = path.join(K617_PROFILES_DIR, f);
+        if (!fs.existsSync(dest)) {
+          fs.copyFileSync(path.join(BUNDLED_K617_PROFILES_DIR, f), dest);
+        }
+      }
+    }
+  } catch (e) {
+    logToFile('WARN', 'Failed seeding K617 user profiles: ' + e);
+  }
+}
 
 function getEnginePath() {
   return path.join(BASE_ASSET_DIR, 'native', 'shooter3-engine.exe');
@@ -45,6 +102,10 @@ function getMixerPath() {
 
 function getTimerPath() {
   return path.join(BASE_ASSET_DIR, 'native', 'timer05.exe');
+}
+
+function getDisplayPath() {
+  return path.join(BASE_ASSET_DIR, 'native', 'display.exe');
 }
 
 function createAppIcon(size = 0) {
@@ -315,20 +376,34 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
-  startEngine();
-  createWindow();
-
-  tray = new Tray(createTrayIcon());
-  tray.setToolTip('Gear Studio — Shooter III · K617 · Viper V3');
-  tray.on('double-click', () => {
+if (gotSingleInstanceLock) {
+  app.on('second-instance', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
       mainWindow.focus();
     }
   });
-  updateTrayMenu();
-});
+
+  app.whenReady().then(() => {
+    logToFile('INFO', `Gear Studio started (packaged=${app.isPackaged}, hidden=${startHidden})`);
+    seedK617UserProfiles();
+    loadEnergyStats();
+    startEngine();
+    createWindow();
+    startTelemetrySampler();
+
+    tray = new Tray(createTrayIcon());
+    tray.setToolTip('Gear Studio — Shooter III · K617 · Viper V3');
+    tray.on('double-click', () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+    updateTrayMenu();
+  });
+}
 
 app.on('before-quit', () => {
   isQuitting = true;
@@ -340,9 +415,29 @@ app.on('before-quit', () => {
     clearInterval(hudTimer);
     hudTimer = null;
   }
+  if (telemetryTimer) {
+    clearInterval(telemetryTimer);
+    telemetryTimer = null;
+  }
   try {
     globalShortcut.unregisterAll();
   } catch {}
+  // Always restore desktop display mode if stretched was active on quit!
+  if (displayIsStretched && displaySavedDesktop) {
+    try {
+      const dispExe = getDisplayPath();
+      if (fs.existsSync(dispExe)) {
+        execFileSync(dispExe, [
+          '--set',
+          String(displaySavedDesktop.width),
+          String(displaySavedDesktop.height),
+          String(displaySavedDesktop.hz || 0),
+        ], { timeout: 2000, windowsHide: true });
+      }
+    } catch {}
+    displayIsStretched = false;
+  }
+  saveEnergyStats();
   stopTimerHelper();
   shutdownEngine();
   if (hudWindow && !hudWindow.isDestroyed()) hudWindow.destroy();
@@ -392,10 +487,28 @@ ipcMain.handle('config:load', () => {
 
 ipcMain.handle('config:save', (_ev, data) => {
   try {
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(data, null, 2), 'utf8');
+    fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
+    const tmpPath = CONFIG_PATH + '.tmp';
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    try {
+      fs.renameSync(tmpPath, CONFIG_PATH);
+    } catch {
+      fs.copyFileSync(tmpPath, CONFIG_PATH);
+      try { fs.unlinkSync(tmpPath); } catch {}
+    }
     return true;
   } catch (e) {
-    console.error('Config save error:', e);
+    logToFile('ERROR', 'Config save error: ' + e);
+    return false;
+  }
+});
+
+ipcMain.handle('system:open-logs', () => {
+  try {
+    fs.mkdirSync(LOGS_DIR, { recursive: true });
+    shell.openPath(LOGS_DIR);
+    return true;
+  } catch {
     return false;
   }
 });
@@ -499,11 +612,11 @@ ipcMain.handle('system:set-autostart', (_ev, enabled) => {
     app.setLoginItemSettings({
       openAtLogin: Boolean(enabled),
       path: process.execPath,
-      args: [appDir, '--hidden'],
+      args: app.isPackaged ? ['--hidden'] : [appDir, '--hidden'],
     });
     return true;
   } catch (e) {
-    console.error('Autostart error:', e);
+    logToFile('ERROR', 'Autostart error: ' + e);
     return false;
   }
 });
@@ -630,6 +743,50 @@ function getFixedDisks() {
 }
 
 let lastGpuSnapshot = null;
+let fallbackGpuCache = undefined;
+
+function queryFallbackGpu() {
+  return new Promise((resolve) => {
+    if (fallbackGpuCache !== undefined) return resolve(fallbackGpuCache);
+    execFile(
+      'powershell',
+      [
+        '-NoProfile',
+        '-Command',
+        `Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic|Virtual' } | Select-Object -First 1 Name, AdapterRAM | ConvertTo-Json -Compress`,
+      ],
+      { timeout: 3000, windowsHide: true },
+      (err, stdout) => {
+        if (!err && stdout) {
+          try {
+            const g = JSON.parse(stdout.trim());
+            if (g && g.Name) {
+              fallbackGpuCache = {
+                name: String(g.Name),
+                tempC: 0,
+                fanPct: 0,
+                loadPct: 0,
+                vramUsedMb: 0,
+                vramTotalMb: g.AdapterRAM ? Math.round(Number(g.AdapterRAM) / 1048576) : 0,
+                powerW: 0,
+                powerLimitW: 0,
+                coreMhz: 0,
+                memMhz: 0,
+                pcieGenCurrent: 0,
+                pcieGenMax: 0,
+                pcieWidthCurrent: 0,
+                pcieWidthMax: 0,
+              };
+              return resolve(fallbackGpuCache);
+            }
+          } catch {}
+        }
+        fallbackGpuCache = null;
+        resolve(null);
+      }
+    );
+  });
+}
 
 function queryNvidiaGpu() {
   return new Promise((resolve) => {
@@ -641,11 +798,20 @@ function queryNvidiaGpu() {
       ],
       { timeout: 2500, windowsHide: true },
       (err, stdout) => {
-        if (err || !stdout) return resolve(null);
+        if (err || !stdout) {
+          queryFallbackGpu().then(resolve);
+          return;
+        }
         const line = stdout.trim().split('\n')[0];
-        if (!line) return resolve(null);
+        if (!line) {
+          queryFallbackGpu().then(resolve);
+          return;
+        }
         const p = line.split(',').map((s) => s.trim());
-        if (p.length < 14) return resolve(null);
+        if (p.length < 14) {
+          queryFallbackGpu().then(resolve);
+          return;
+        }
         const num = (v) => {
           const n = parseFloat(v);
           return Number.isFinite(n) ? n : 0;
@@ -1481,4 +1647,566 @@ ipcMain.handle('esports:clean-caches', (_ev, ids) => {
     freedMb: Number((freedBytes / 1048576).toFixed(1)),
     deletedFiles,
   };
+});
+
+/* ============================================================================
+   v6.0 PRODUCTION SYSTEM LAB MODULES
+   1. Auto Stretched Display Switcher + Fortnite 1440x1080 Windowed Fullscreen Lock
+   2. 1-Hour Temperature / Fan / Watt / CPU Telemetry Ring Buffer + Energy (kWh) Tracker
+   3. SSD / NVMe S.M.A.R.T. Health & Temperature
+   4. Network ("Ping Hırsızı") Bandwidth & Per-App Monitor
+   5. Real UDP DNS Latency Benchmark & 1-Click DNS Switcher
+   6. Reversible Windows Startup (HKCU Run) Manager
+   7. Windows System Restore Point Creator
+   ============================================================================ */
+
+/* ---- 1. Native Display Switcher & Fortnite Stretched Lock ---- */
+function runDisplayExe(args) {
+  return new Promise((resolve) => {
+    const exe = getDisplayPath();
+    if (!fs.existsSync(exe)) return resolve({ ok: false, error: 'display_exe_missing' });
+    execFile(exe, args, { timeout: 3000, windowsHide: true }, (_err, stdout) => {
+      if (!stdout) return resolve({ ok: false, error: 'no_output' });
+      try {
+        resolve(JSON.parse(stdout.trim()));
+      } catch {
+        resolve({ ok: false, error: 'parse_error' });
+      }
+    });
+  });
+}
+
+ipcMain.handle('display:get-current', () => runDisplayExe(['--current']));
+ipcMain.handle('display:list-modes', () => runDisplayExe(['--list']));
+
+ipcMain.handle('display:set-mode', async (_ev, { width, height, hz, isStretched }) => {
+  if (isStretched && !displayIsStretched) {
+    const cur = await runDisplayExe(['--current']);
+    if (cur?.ok) displaySavedDesktop = { width: cur.width, height: cur.height, hz: cur.hz };
+  }
+  const res = await runDisplayExe(['--set', String(width), String(height), String(hz || 0)]);
+  if (res?.ok) {
+    displayIsStretched = Boolean(isStretched);
+  }
+  return res;
+});
+
+ipcMain.handle('display:restore-desktop', async (_ev, fallback) => {
+  const target = displaySavedDesktop || fallback || { width: 1920, height: 1080, hz: 180 };
+  const res = await runDisplayExe(['--set', String(target.width), String(target.height), String(target.hz || 0)]);
+  if (res?.ok) displayIsStretched = false;
+  return res;
+});
+
+ipcMain.handle('display:apply-fortnite-stretched', async (_ev, { width = 1440, height = 1080, windowedFullscreen = true, lockReadOnly = true }) => {
+  try {
+    if (!fs.existsSync(FORTNITE_INI_PATH)) {
+      return { ok: false, error: 'Fortnite GameUserSettings.ini bulunamadı.' };
+    }
+    const check = await runPowerShellJson(
+      `@{ running=[bool](Get-Process -Name 'FortniteClient-Win64-Shipping' -ErrorAction SilentlyContinue) } | ConvertTo-Json -Compress`
+    );
+    if (check?.running) {
+      return { ok: false, error: 'Fortnite şu an açık — önce oyunu kapat, sonra kilitle (yoksa oyun çıkarken üzerine yazar).' };
+    }
+
+    // Remove Read-Only temporarily if already locked
+    try { fs.chmodSync(FORTNITE_INI_PATH, 0o666); } catch {}
+
+    let txt = fs.readFileSync(FORTNITE_INI_PATH, 'utf8');
+    const modeVal = windowedFullscreen ? 1 : 0; // 1 = Windowed Fullscreen, 0 = Fullscreen
+    const setIniKey = (content, key, val) => {
+      const re = new RegExp(`^${key}=.*$`, 'gm');
+      if (re.test(content)) return content.replace(re, `${key}=${val}`);
+      return content.replace(/(\[\/Script\/FortniteGame\.FortGameUserSettings\]\r?\n)/, `$1${key}=${val}\r\n`);
+    };
+
+    txt = setIniKey(txt, 'ResolutionSizeX', width);
+    txt = setIniKey(txt, 'ResolutionSizeY', height);
+    txt = setIniKey(txt, 'LastUserConfirmedResolutionSizeX', width);
+    txt = setIniKey(txt, 'LastUserConfirmedResolutionSizeY', height);
+    txt = setIniKey(txt, 'DesiredScreenWidth', width);
+    txt = setIniKey(txt, 'DesiredScreenHeight', height);
+    txt = setIniKey(txt, 'LastUserConfirmedDesiredScreenWidth', width);
+    txt = setIniKey(txt, 'LastUserConfirmedDesiredScreenHeight', height);
+    txt = setIniKey(txt, 'PreferredFullscreenMode', modeVal);
+    txt = setIniKey(txt, 'LastConfirmedFullscreenMode', modeVal);
+    txt = setIniKey(txt, 'FullscreenMode', modeVal);
+
+    fs.writeFileSync(FORTNITE_INI_PATH, txt, 'utf8');
+    if (lockReadOnly) {
+      try { fs.chmodSync(FORTNITE_INI_PATH, 0o444); } catch {}
+    }
+    return { ok: true, width, height, mode: modeVal, readOnly: Boolean(lockReadOnly) };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+});
+
+/* ---- 2. 1-Hour Telemetry Ring Buffer & Persistent Energy (kWh) Tracker ---- */
+const TELEMETRY_MAX_POINTS = 900; // 900 * 4s = 1 full hour
+const telemetryHistory = [];
+let energyStats = {
+  ratePerKwh: 2.59,
+  daily: {}, // "YYYY-MM-DD": wh
+  sessionWh: 0,
+  lastSystemW: 0,
+  lastGpuW: 0,
+};
+let lastEnergySampleMs = Date.now();
+let energySaveCounter = 0;
+
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function loadEnergyStats() {
+  try {
+    if (fs.existsSync(ENERGY_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ENERGY_FILE, 'utf8'));
+      energyStats = {
+        ratePerKwh: Number(parsed.ratePerKwh) || 2.59,
+        daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
+        sessionWh: 0,
+        lastSystemW: 0,
+        lastGpuW: 0,
+      };
+    }
+  } catch {}
+}
+
+function saveEnergyStats() {
+  try {
+    fs.mkdirSync(path.dirname(ENERGY_FILE), { recursive: true });
+    const tmp = ENERGY_FILE + '.tmp';
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({ ratePerKwh: energyStats.ratePerKwh, daily: energyStats.daily }, null, 2),
+      'utf8'
+    );
+    try { fs.renameSync(tmp, ENERGY_FILE); } catch { fs.copyFileSync(tmp, ENERGY_FILE); }
+  } catch {}
+}
+
+function startTelemetrySampler() {
+  if (telemetryTimer) clearInterval(telemetryTimer);
+  lastEnergySampleMs = Date.now();
+
+  const sampleOnce = async () => {
+    if (isQuitting || esportsZeroOverhead) {
+      lastEnergySampleMs = Date.now();
+      return;
+    }
+    try {
+      const cpu = getLiveCpuPercent();
+      const totalRam = os.totalmem();
+      const ramPct = Math.round(((totalRam - os.freemem()) / totalRam) * 100);
+      const gpu = await queryNvidiaGpu();
+      const now = Date.now();
+      const dtHours = Math.min(0.05, Math.max(0, (now - lastEnergySampleMs) / 3600000));
+      lastEnergySampleMs = now;
+
+      const gpuW = gpu?.powerW ?? 0;
+      const estCpuBaseW = 42 + (cpu.loadPct / 100) * 52; // Motherboard/RAM/NVMe/Fans + Ryzen load
+      const totalSysW = Number((gpuW + estCpuBaseW).toFixed(1));
+      const addedWh = totalSysW * dtHours;
+
+      const day = todayKey();
+      energyStats.daily[day] = Number(((energyStats.daily[day] || 0) + addedWh).toFixed(4));
+      energyStats.sessionWh = Number((energyStats.sessionWh + addedWh).toFixed(4));
+      energyStats.lastSystemW = totalSysW;
+      energyStats.lastGpuW = gpuW;
+
+      telemetryHistory.push({
+        ts: now,
+        gpuTemp: gpu?.tempC ?? 0,
+        gpuFan: gpu?.fanPct ?? 0,
+        gpuPower: gpuW,
+        gpuLoad: gpu?.loadPct ?? 0,
+        cpuLoad: cpu.loadPct,
+        ramPct,
+        sysPower: totalSysW,
+      });
+      if (telemetryHistory.length > TELEMETRY_MAX_POINTS) {
+        telemetryHistory.splice(0, telemetryHistory.length - TELEMETRY_MAX_POINTS);
+      }
+
+      energySaveCounter++;
+      if (energySaveCounter % 15 === 0) saveEnergyStats();
+    } catch {}
+  };
+
+  sampleOnce();
+  telemetryTimer = setInterval(sampleOnce, 4000);
+}
+
+ipcMain.handle('system:get-telemetry-history', () => telemetryHistory);
+
+ipcMain.handle('system:get-energy-stats', () => {
+  const day = todayKey();
+  const todayWh = energyStats.daily[day] || 0;
+  const now = new Date();
+  const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  let monthWh = 0;
+  let trackedDays = 0;
+  for (const [k, wh] of Object.entries(energyStats.daily)) {
+    if (k.startsWith(monthPrefix)) {
+      monthWh += Number(wh) || 0;
+      trackedDays++;
+    }
+  }
+  const todayKwh = todayWh / 1000;
+  const monthKwh = monthWh / 1000;
+  const projectedMonthKwh = trackedDays > 0 ? (monthKwh / trackedDays) * 30 : todayKwh * 30;
+  const rate = energyStats.ratePerKwh;
+  return {
+    ratePerKwh: rate,
+    liveSystemW: energyStats.lastSystemW,
+    liveGpuW: energyStats.lastGpuW,
+    sessionWh: Number(energyStats.sessionWh.toFixed(2)),
+    todayKwh: Number(todayKwh.toFixed(3)),
+    todayCost: Number((todayKwh * rate).toFixed(2)),
+    monthKwh: Number(monthKwh.toFixed(3)),
+    monthCost: Number((monthKwh * rate).toFixed(2)),
+    projectedMonthKwh: Number(projectedMonthKwh.toFixed(2)),
+    projectedMonthCost: Number((projectedMonthKwh * rate).toFixed(2)),
+  };
+});
+
+ipcMain.handle('system:set-energy-rate', (_ev, rate) => {
+  const n = Number(rate);
+  if (Number.isFinite(n) && n > 0 && n < 100) {
+    energyStats.ratePerKwh = Number(n.toFixed(2));
+    saveEnergyStats();
+  }
+  return energyStats.ratePerKwh;
+});
+
+ipcMain.handle('system:reset-energy-stats', () => {
+  energyStats.daily = {};
+  energyStats.sessionWh = 0;
+  saveEnergyStats();
+  return true;
+});
+
+/* ---- 3. SSD / NVMe S.M.A.R.T. Health & Temperature ---- */
+ipcMain.handle('system:get-smart-disks', async () => {
+  const raw = await runPowerShellJson(`
+    $disks = Get-PhysicalDisk -ErrorAction SilentlyContinue
+    $out = @()
+    foreach ($d in $disks) {
+      $rel = $null
+      try { $rel = $d | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
+      $out += @{
+        name = $d.FriendlyName
+        media = "$($d.MediaType)"
+        bus = "$($d.BusType)"
+        health = "$($d.HealthStatus)"
+        sizeGb = [math]::Round($d.Size / 1GB, 1)
+        tempC = if ($rel -and $rel.Temperature -gt 0) { [int]$rel.Temperature } else { $null }
+        tempMaxC = if ($rel -and $rel.TemperatureMax -gt 0) { [int]$rel.TemperatureMax } else { $null }
+        wearPct = if ($rel -and $rel.Wear -ne $null) { [int]$rel.Wear } else { $null }
+        powerOnHours = if ($rel -and $rel.PowerOnHours -ne $null) { [int]$rel.PowerOnHours } else { $null }
+        readErrors = if ($rel -and $rel.ReadErrorsTotal -ne $null) { [int]$rel.ReadErrorsTotal } else { 0 }
+        writeErrors = if ($rel -and $rel.WriteErrorsTotal -ne $null) { [int]$rel.WriteErrorsTotal } else { 0 }
+      }
+    }
+    ConvertTo-Json -InputObject $out -Compress
+  `, 5500);
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  return list;
+});
+
+/* ---- 4. Network ("Ping Hırsızı") Monitor ---- */
+let prevNetStats = null;
+
+ipcMain.handle('system:network-monitor', async () => {
+  const raw = await runPowerShellJson(`
+    $adapters = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' }
+    $rx = 0; $tx = 0; $adapterName = ''
+    foreach ($a in $adapters) {
+      if (-not $adapterName) { $adapterName = $a.Name }
+      $st = Get-NetAdapterStatistics -Name $a.Name -ErrorAction SilentlyContinue
+      if ($st) { $rx += $st.ReceivedBytes; $tx += $st.SentBytes }
+    }
+    $conns = Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue
+    $byPid = @{}
+    foreach ($c in $conns) {
+      if ($c.RemoteAddress -in @('127.0.0.1','::1','0.0.0.0')) { continue }
+      $pidKey = "$($c.OwningProcess)"
+      if (-not $byPid.ContainsKey($pidKey)) { $byPid[$pidKey] = 0 }
+      $byPid[$pidKey]++
+    }
+    $ioMap = @{}
+    try {
+      $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction SilentlyContinue
+      foreach ($pf in $perf) {
+        $ioMap["$($pf.IDProcess)"] = [long]$pf.IOOtherBytesPersec + [long]$pf.IOReadBytesPersec + [long]$pf.IOWriteBytesPersec
+      }
+    } catch {}
+    $procs = @()
+    foreach ($k in $byPid.Keys) {
+      $p = Get-Process -Id ([int]$k) -ErrorAction SilentlyContinue
+      if ($p -and $p.ProcessName -notin @('Idle','System','svchost','lsass','MsMpEng')) {
+        $ioBytes = if ($ioMap.ContainsKey($k)) { $ioMap[$k] } else { 0 }
+        $procs += @{
+          pid = [int]$k
+          name = $p.ProcessName
+          conns = $byPid[$k]
+          ioKbps = [math]::Round($ioBytes / 1024, 1)
+          memMb = [math]::Round($p.WorkingSet64 / 1MB)
+        }
+      }
+    }
+    $sorted = $procs | Sort-Object -Property @{Expression={$_.ioKbps};Descending=$true}, @{Expression={$_.conns};Descending=$true} | Select-Object -First 12
+    @{ adapter = $adapterName; rxBytes = $rx; txBytes = $tx; apps = @($sorted) } | ConvertTo-Json -Compress -Depth 4
+  `, 4500);
+
+  if (!raw) return { adapter: '', downMbps: 0, upMbps: 0, apps: [] };
+  const now = Date.now();
+  let downMbps = 0;
+  let upMbps = 0;
+  if (prevNetStats && now > prevNetStats.ts) {
+    const dt = (now - prevNetStats.ts) / 1000;
+    const dRx = Math.max(0, Number(raw.rxBytes) - prevNetStats.rx);
+    const dTx = Math.max(0, Number(raw.txBytes) - prevNetStats.tx);
+    downMbps = Number(((dRx * 8) / (dt * 1000000)).toFixed(2));
+    upMbps = Number(((dTx * 8) / (dt * 1000000)).toFixed(2));
+  }
+  prevNetStats = { ts: now, rx: Number(raw.rxBytes), tx: Number(raw.txBytes) };
+
+  // Aggregate duplicate process names cleanly
+  const grouped = new Map();
+  const appsRaw = Array.isArray(raw.apps) ? raw.apps : raw.apps ? [raw.apps] : [];
+  for (const a of appsRaw) {
+    const key = String(a.name || '');
+    if (!key) continue;
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.conns += Number(a.conns || 0);
+      existing.ioKbps = Number((existing.ioKbps + Number(a.ioKbps || 0)).toFixed(1));
+      existing.memMb += Number(a.memMb || 0);
+    } else {
+      grouped.set(key, {
+        name: key,
+        conns: Number(a.conns || 0),
+        ioKbps: Number(a.ioKbps || 0),
+        memMb: Number(a.memMb || 0),
+      });
+    }
+  }
+  return {
+    adapter: raw.adapter || 'Ethernet / Wi-Fi',
+    downMbps,
+    upMbps,
+    apps: Array.from(grouped.values()).sort((a, b) => b.ioKbps - a.ioKbps || b.conns - a.conns),
+  };
+});
+
+const PROTECTED_PROCS = new Set([
+  'system', 'svchost', 'explorer', 'dwm', 'csrss', 'wininit', 'winlogon', 'lsass',
+  'services', 'electron', 'gear studio', 'shooter3-engine', 'fortniteclient-win64-shipping',
+  'cs2', 'valorant-win64-shipping', 'easyanticheat', 'vgc',
+]);
+
+ipcMain.handle('system:kill-net-app', async (_ev, procName) => {
+  const clean = String(procName || '').replace(/[^a-zA-Z0-9._ -]/g, '');
+  if (!clean || PROTECTED_PROCS.has(clean.toLowerCase())) {
+    return { ok: false, error: 'Sistem veya korunan süreç kapatılamaz.' };
+  }
+  await runPowerShellJson(`Stop-Process -Name '${clean.replace(/'/g, '')}' -Force -ErrorAction SilentlyContinue; @{ ok=$true } | ConvertTo-Json -Compress`);
+  return { ok: true };
+});
+
+/* ---- 5. Real UDP DNS Latency Benchmark & 1-Click Switcher ---- */
+function probeDnsUdp(ip, timeoutMs = 1200) {
+  return new Promise((resolve) => {
+    const sock = dgram.createSocket('udp4');
+    // Minimal RFC1035 DNS query for example.com (A record)
+    const txId = Math.floor(Math.random() * 65535);
+    const packet = Buffer.from([
+      (txId >> 8) & 0xff, txId & 0xff,
+      0x01, 0x00, // standard query, recursion desired
+      0x00, 0x01, // QDCOUNT=1
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      7, 101, 120, 97, 109, 112, 108, 101, // "example"
+      3, 99, 111, 109, // "com"
+      0x00,
+      0x00, 0x01, // QTYPE=A
+      0x00, 0x01, // QCLASS=IN
+    ]);
+    const t0 = performance.now();
+    let done = false;
+    const finish = (ms) => {
+      if (done) return;
+      done = true;
+      try { sock.close(); } catch {}
+      resolve(ms);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    sock.once('message', () => {
+      clearTimeout(timer);
+      finish(Number((performance.now() - t0).toFixed(1)));
+    });
+    sock.once('error', () => {
+      clearTimeout(timer);
+      finish(null);
+    });
+    sock.send(packet, 53, ip, (err) => {
+      if (err) {
+        clearTimeout(timer);
+        finish(null);
+      }
+    });
+  });
+}
+
+const DNS_PROVIDERS = [
+  { id: 'cloudflare', name: 'Cloudflare', primary: '1.1.1.1', secondary: '1.0.0.1', note: 'En düşük gecikme & gizlilik' },
+  { id: 'google', name: 'Google Public DNS', primary: '8.8.8.8', secondary: '8.8.4.4', note: 'Yüksek kararlılık' },
+  { id: 'quad9', name: 'Quad9 Security', primary: '9.9.9.9', secondary: '149.112.112.112', note: 'Zararlı site korumalı' },
+  { id: 'nextdns', name: 'NextDNS', primary: '45.90.28.0', secondary: '45.90.30.0', note: 'Düşük ping + filtreleme' },
+  { id: 'adguard', name: 'AdGuard DNS', primary: '94.140.14.14', secondary: '94.140.15.15', note: 'Reklam & izleyici engelleme' },
+];
+
+ipcMain.handle('system:benchmark-dns', async () => {
+  const activeInfo = await runPowerShellJson(`
+    $a = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+    $dns = if ($a) { (Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses } else { @() }
+    @{ adapter = if ($a) { $a.Name } else { '' }; currentDns = @($dns) } | ConvertTo-Json -Compress
+  `);
+
+  const results = await Promise.all(
+    DNS_PROVIDERS.map(async (p) => {
+      const samples = [];
+      for (let i = 0; i < 3; i++) {
+        const ms = await probeDnsUdp(p.primary);
+        if (ms !== null) samples.push(ms);
+      }
+      const avgMs = samples.length > 0 ? Number((samples.reduce((a, b) => a + b, 0) / samples.length).toFixed(1)) : null;
+      const minMs = samples.length > 0 ? Math.min(...samples) : null;
+      return { ...p, avgMs, minMs };
+    })
+  );
+  results.sort((a, b) => (a.avgMs ?? 9999) - (b.avgMs ?? 9999));
+
+  return {
+    adapter: activeInfo?.adapter || '',
+    currentDns: Array.isArray(activeInfo?.currentDns) ? activeInfo.currentDns : activeInfo?.currentDns ? [activeInfo.currentDns] : [],
+    providers: results,
+  };
+});
+
+ipcMain.handle('system:set-dns', async (_ev, { servers }) => {
+  try {
+    const activeInfo = await runPowerShellJson(`
+      $a = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+      @{ name = if ($a) { $a.Name } else { '' } } | ConvertTo-Json -Compress
+    `);
+    const adapterName = activeInfo?.name;
+    if (!adapterName) return { ok: false, error: 'Aktif ağ adaptörü bulunamadı.' };
+
+    const safeAdapter = adapterName.replace(/'/g, "''");
+    let innerCmd = '';
+    if (servers === 'dhcp') {
+      innerCmd = `Set-DnsClientServerAddress -InterfaceAlias '${safeAdapter}' -ResetServerAddresses; Clear-DnsClientCache`;
+    } else if (Array.isArray(servers) && servers.length > 0) {
+      const cleanIps = servers.filter((ip) => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip));
+      if (cleanIps.length === 0) return { ok: false, error: 'Geçersiz DNS IP adresi.' };
+      const ipArg = cleanIps.map((ip) => `'${ip}'`).join(',');
+      innerCmd = `Set-DnsClientServerAddress -InterfaceAlias '${safeAdapter}' -ServerAddresses @(${ipArg}); Clear-DnsClientCache`;
+    } else {
+      return { ok: false, error: 'DNS parametresi eksik.' };
+    }
+
+    // Trigger standard Windows UAC elevation prompt for Set-DnsClientServerAddress
+    await new Promise((resolve) => {
+      execFile(
+        'powershell',
+        [
+          '-NoProfile',
+          '-Command',
+          `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "-NoProfile -Command \\"${innerCmd}\\""`,
+        ],
+        { timeout: 30000, windowsHide: true },
+        () => resolve(true)
+      );
+    });
+    return { ok: true, adapter: adapterName };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+});
+
+/* ---- 6. Reversible Windows Startup (HKCU Run) Manager ---- */
+ipcMain.handle('system:list-startup', async () => {
+  const raw = await runPowerShellJson(`
+    $items = @()
+    $runPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+    $disPath = 'HKCU:\\Software\\GearStudio\\DisabledRun'
+    $lmPath  = 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+
+    foreach ($spec in @(
+      @{ path=$runPath; scope='user'; enabled=$true },
+      @{ path=$disPath; scope='user'; enabled=$false },
+      @{ path=$lmPath;  scope='system'; enabled=$true }
+    )) {
+      if (Test-Path $spec.path) {
+        $props = Get-ItemProperty -Path $spec.path -ErrorAction SilentlyContinue
+        foreach ($p in $props.PSObject.Properties) {
+          if ($p.Name -match '^PS(Path|ParentPath|ChildName|Drive|Provider)$') { continue }
+          $items += @{
+            name = $p.Name
+            command = "$($p.Value)"
+            scope = $spec.scope
+            enabled = $spec.enabled
+          }
+        }
+      }
+    }
+    ConvertTo-Json -InputObject $items -Compress
+  `, 4000);
+  return Array.isArray(raw) ? raw : raw ? [raw] : [];
+});
+
+ipcMain.handle('system:toggle-startup', async (_ev, { name, enable }) => {
+  const safeName = String(name || '').replace(/'/g, "''");
+  if (!safeName) return { ok: false };
+  const fromPath = enable ? 'HKCU:\\Software\\GearStudio\\DisabledRun' : 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+  const toPath = enable ? 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' : 'HKCU:\\Software\\GearStudio\\DisabledRun';
+  const res = await runPowerShellJson(`
+    $val = (Get-ItemProperty -Path '${fromPath}' -Name '${safeName}' -ErrorAction SilentlyContinue).'${safeName}'
+    if ($val -ne $null) {
+      New-Item -Path '${toPath}' -Force | Out-Null
+      Set-ItemProperty -Path '${toPath}' -Name '${safeName}' -Value $val
+      Remove-ItemProperty -Path '${fromPath}' -Name '${safeName}' -ErrorAction SilentlyContinue
+      @{ ok=$true } | ConvertTo-Json -Compress
+    } else {
+      @{ ok=$false } | ConvertTo-Json -Compress
+    }
+  `, 4000);
+  return res || { ok: false };
+});
+
+/* ---- 7. Windows System Restore Point ---- */
+ipcMain.handle('system:create-restore-point', async () => {
+  try {
+    const desc = `Gear Studio Yedek ${todayKey()}`;
+    await new Promise((resolve, reject) => {
+      execFile(
+        'powershell',
+        [
+          '-NoProfile',
+          '-Command',
+          `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "-NoProfile -Command \\"Enable-ComputerRestore -Drive 'C:\\' -ErrorAction SilentlyContinue; Checkpoint-Computer -Description '${desc}' -RestorePointType 'MODIFY_SETTINGS'\\""`,
+        ],
+        { timeout: 60000, windowsHide: true },
+        (err) => (err ? reject(err) : resolve(true))
+      );
+    });
+    return { ok: true, description: desc };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
 });

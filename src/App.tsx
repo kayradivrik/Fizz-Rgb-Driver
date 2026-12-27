@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
   Gamepad2,
@@ -39,22 +39,26 @@ import {
 import { DEFAULT_CONFIG, DEFAULT_TUNING } from './constants';
 import { DEFAULT_K617_BINDS, DEFAULT_K617_RGB, K617_KEYS, encodePerKeyHex, hexToRgb } from './k617Constants';
 import { HomeDashboardTab } from './components/HomeDashboardTab';
-import { EsportsTab } from './components/EsportsTab';
-import { ZenTab } from './components/ZenTab';
-import { AudioMixerTab } from './components/AudioMixerTab';
-import { AimLabTab } from './components/AimLabTab';
-import { LiveTesterTab } from './components/LiveTesterTab';
-import { TuningTab } from './components/TuningTab';
-import { RemapTab } from './components/RemapTab';
-import { MacroTab } from './components/MacroTab';
-import { DesktopTab } from './components/DesktopTab';
-import { HardwareTab } from './components/HardwareTab';
-import { K617RgbTab } from './components/K617RgbTab';
-import { K617KeysTab } from './components/K617KeysTab';
-import { MouseTab } from './components/MouseTab';
-import { AutomationTab } from './components/AutomationTab';
-import { DeviceShowcaseSwiper } from './components/DeviceShowcaseSwiper';
 import { useGamepadNav } from './hooks/useGamepadNav';
+
+const EsportsTab = lazy(() => import('./components/EsportsTab').then((m) => ({ default: m.EsportsTab })));
+const SystemLabTab = lazy(() => import('./components/SystemLabTab').then((m) => ({ default: m.SystemLabTab })));
+const ZenTab = lazy(() => import('./components/ZenTab').then((m) => ({ default: m.ZenTab })));
+const AudioMixerTab = lazy(() => import('./components/AudioMixerTab').then((m) => ({ default: m.AudioMixerTab })));
+const AimLabTab = lazy(() => import('./components/AimLabTab').then((m) => ({ default: m.AimLabTab })));
+const LiveTesterTab = lazy(() => import('./components/LiveTesterTab').then((m) => ({ default: m.LiveTesterTab })));
+const TuningTab = lazy(() => import('./components/TuningTab').then((m) => ({ default: m.TuningTab })));
+const RemapTab = lazy(() => import('./components/RemapTab').then((m) => ({ default: m.RemapTab })));
+const MacroTab = lazy(() => import('./components/MacroTab').then((m) => ({ default: m.MacroTab })));
+const DesktopTab = lazy(() => import('./components/DesktopTab').then((m) => ({ default: m.DesktopTab })));
+const HardwareTab = lazy(() => import('./components/HardwareTab').then((m) => ({ default: m.HardwareTab })));
+const K617RgbTab = lazy(() => import('./components/K617RgbTab').then((m) => ({ default: m.K617RgbTab })));
+const K617KeysTab = lazy(() => import('./components/K617KeysTab').then((m) => ({ default: m.K617KeysTab })));
+const MouseTab = lazy(() => import('./components/MouseTab').then((m) => ({ default: m.MouseTab })));
+const AutomationTab = lazy(() => import('./components/AutomationTab').then((m) => ({ default: m.AutomationTab })));
+const DeviceShowcaseSwiper = lazy(() =>
+  import('./components/DeviceShowcaseSwiper').then((m) => ({ default: m.DeviceShowcaseSwiper }))
+);
 
 type DeviceSpace = 'home' | 'shooter3' | 'k617' | 'viper' | 'studio';
 
@@ -62,6 +66,7 @@ const SPACE_NAV: Record<DeviceSpace, { id: TabId; label: string; icon: any }[]> 
   home: [
     { id: 'home', label: 'Sistem & Sahneler', icon: LayoutDashboard },
     { id: 'esports', label: 'E-Spor Merkezi', icon: Zap },
+    { id: 'system_lab', label: 'Sistem & Ağ Labı', icon: Activity },
     { id: 'zen', label: 'Kafa Dinleme', icon: Moon },
     { id: 'mixer', label: 'Ses Mikseri', icon: Volume2 },
     { id: 'hardware', label: 'Cihaz Özeti', icon: Cpu },
@@ -125,6 +130,10 @@ function hydrateConfig(raw: Partial<AppConfig> | null | undefined): AppConfig {
         ...DEFAULT_CONFIG.esports.hud,
         ...(raw.esports?.hud || {}),
       },
+      stretched: {
+        ...DEFAULT_CONFIG.esports.stretched,
+        ...(raw.esports?.stretched || {}),
+      },
     },
   };
 }
@@ -137,7 +146,9 @@ export default function App() {
   const [selectedSlot, setSelectedSlot] = useState(-1);
   const [foregroundExe, setForegroundExe] = useState('');
   const [autoEsportsActive, setAutoEsportsActive] = useState(false);
+  const [hwLabel, setHwLabel] = useState<{ gpu: string; cpu: string }>({ gpu: 'PC Donanım', cpu: 'Sistem Hazır' });
   const savedK617ModeRef = useRef<number | null>(null);
+  const stretchedActiveRef = useRef(false);
 
   // Live Keyboard Heatmap + WPM/APM
   const [keyCounts, setKeyCounts] = useState<number[]>(() => Array(61).fill(0));
@@ -432,6 +443,55 @@ export default function App() {
     window.shooter3?.configureHud(config.esports.hud);
   }, [configLoaded, config.esports.hud]);
 
+  // Dynamic PC Hardware Name for Sidebar (No Hardcoded GPU/CPU Strings!)
+  useEffect(() => {
+    window.shooter3?.getPcStats().then((st) => {
+      if (!st) return;
+      const gpuShort = st.gpu?.name
+        ? st.gpu.name.replace(/^NVIDIA\s+GeForce\s+/i, '').replace(/^AMD\s+Radeon\s+/i, 'Radeon ')
+        : 'Sistem GPU';
+      const cpuShort = st.cpu?.model
+        ? st.cpu.model.replace(/^AMD\s+/i, '').replace(/^Intel\(R\)\s+Core\(TM\)\s+/i, '').replace(/\s+\d+-Core.*$/i, '')
+        : 'PC';
+      setHwLabel({ gpu: gpuShort, cpu: cpuShort });
+    });
+  }, []);
+
+  // Auto Stretched Display Mode (e.g., Fortnite 1440x1080 when focused -> Desktop 1920x1080 on Alt-Tab/Exit!)
+  useEffect(() => {
+    if (!configLoaded) return;
+    const st = config.esports.stretched;
+    if (!st.enabled) {
+      if (stretchedActiveRef.current) {
+        stretchedActiveRef.current = false;
+        window.shooter3?.restoreDesktopDisplay({
+          width: st.desktopWidth,
+          height: st.desktopHeight,
+          hz: st.desktopHz,
+        });
+      }
+      return;
+    }
+    const isTarget = Boolean(foregroundExe) && foregroundExe.toLowerCase() === st.targetExe.toLowerCase();
+    if (isTarget && !stretchedActiveRef.current) {
+      stretchedActiveRef.current = true;
+      window.shooter3
+        ?.setDisplayMode({ width: st.gameWidth, height: st.gameHeight, hz: st.gameHz, isStretched: true })
+        .then((res) => {
+          if (res?.ok) {
+            notifyOsd(`Stretched Aktif · ${st.gameWidth}×${st.gameHeight}`, `${st.gameHz} Hz · Alt+Tab'da masaüstü 1920×1080`, '#FF4D2E');
+          }
+        });
+    } else if (!isTarget && stretchedActiveRef.current) {
+      stretchedActiveRef.current = false;
+      window.shooter3?.restoreDesktopDisplay({
+        width: st.desktopWidth,
+        height: st.desktopHeight,
+        hz: st.desktopHz,
+      });
+    }
+  }, [configLoaded, config.esports.stretched, foregroundExe, notifyOsd]);
+
   // GSAP Clean Subtle Panel Entrance
   useEffect(() => {
     if (!configLoaded || !viewWrapRef.current) return;
@@ -682,10 +742,10 @@ export default function App() {
             <div className="rounded-xl bg-[#111114] border border-white/[0.06] p-3">
               {activeSpace === 'home' && (
                 <div className="flex items-center gap-3">
-                  <img src="./assets/rtx-3060ti.png" alt="RTX 3060 Ti" className="w-11 h-11 object-contain shrink-0" />
+                  <img src="./assets/rtx-3060ti.png" alt={hwLabel.gpu} className="w-11 h-11 object-contain shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-[12px] font-semibold text-white truncate">RTX 3060 Ti</div>
-                    <div className="text-[10px] font-mono text-zinc-500 mt-0.5">Ryzen 5 5600X · PC</div>
+                    <div className="text-[12px] font-semibold text-white truncate">{hwLabel.gpu}</div>
+                    <div className="text-[10px] font-mono text-zinc-500 mt-0.5 truncate">{hwLabel.cpu}</div>
                   </div>
                 </div>
               )}
@@ -785,7 +845,7 @@ export default function App() {
           </div>
 
           <div className="pt-3 border-t border-white/[0.05] flex items-center justify-between text-[11px] text-zinc-600">
-            <span className="font-mono">v5.1</span>
+            <span className="font-mono">v6.0</span>
             <button onClick={() => window.shooter3?.quit()} className="hover:text-zinc-200 transition cursor-pointer">
               Çıkış
             </button>
@@ -798,7 +858,13 @@ export default function App() {
             {!configLoaded ? (
               <div className="h-64 flex items-center justify-center text-[13px] text-zinc-500">Başlatılıyor...</div>
             ) : (
-              <>
+              <Suspense
+                fallback={
+                  <div className="h-64 flex items-center justify-center text-[12px] font-mono text-zinc-500">
+                    Modül yükleniyor...
+                  </div>
+                }
+              >
                 {tab === 'home' && (
                   <HomeDashboardTab
                     state={state}
@@ -823,6 +889,7 @@ export default function App() {
                     }}
                   />
                 )}
+                {tab === 'system_lab' && <SystemLabTab />}
                 {tab === 'zen' && (
                   <ZenTab
                     k617Rgb={config.k617Rgb}
@@ -946,7 +1013,7 @@ export default function App() {
                     <HardwareTab state={state} selectedSlot={selectedSlot} onSelectSlot={handleSelectSlot} />
                   </div>
                 )}
-              </>
+              </Suspense>
             )}
           </div>
         </main>

@@ -11,6 +11,8 @@ import {
   CheckCircle2,
   Wrench,
   HardDrive,
+  Monitor,
+  Lock,
 } from 'lucide-react';
 import {
   CacheCategoryItem,
@@ -51,6 +53,26 @@ export const EsportsTab: React.FC<Props> = ({
   const [scanningCache, setScanningCache] = useState(false);
   const [cleaningCache, setCleaningCache] = useState(false);
   const [cacheNotice, setCacheNotice] = useState('');
+  const [curDisplay, setCurDisplay] = useState<{ width: number; height: number; hz: number } | null>(null);
+  const [hasTargetRes, setHasTargetRes] = useState<boolean>(true);
+  const [stretchedNotice, setStretchedNotice] = useState('');
+  const [creatingRestore, setCreatingRestore] = useState(false);
+
+  const checkDisplayModes = useCallback(async () => {
+    const [cur, modes] = await Promise.all([
+      window.shooter3?.getCurrentDisplay(),
+      window.shooter3?.listDisplayModes(),
+    ]);
+    if (cur?.ok && cur.width && cur.height) {
+      setCurDisplay({ width: cur.width, height: cur.height, hz: cur.hz || 180 });
+    }
+    if (Array.isArray(modes)) {
+      const ok = modes.some(
+        (m) => m.width === esports.stretched.gameWidth && m.height === esports.stretched.gameHeight
+      );
+      setHasTargetRes(ok);
+    }
+  }, [esports.stretched.gameWidth, esports.stretched.gameHeight]);
 
   const scanCaches = useCallback(async () => {
     setScanningCache(true);
@@ -95,7 +117,33 @@ export const EsportsTab: React.FC<Props> = ({
   useEffect(() => {
     refreshAll();
     scanCaches();
-  }, [refreshAll, scanCaches, esports.enabled, esports.lockTimer05]);
+    checkDisplayModes();
+  }, [refreshAll, scanCaches, checkDisplayModes, esports.enabled, esports.lockTimer05]);
+
+  const handleApplyFortniteStretched = async () => {
+    const res = await window.shooter3?.applyFortniteStretched({
+      width: esports.stretched.gameWidth,
+      height: esports.stretched.gameHeight,
+      windowedFullscreen: esports.stretched.windowedFullscreen,
+      lockReadOnly: esports.stretched.lockIniReadOnly,
+    });
+    if (res?.ok) {
+      setStretchedNotice(
+        `Fortnite ${res.width}×${res.height} (${res.mode === 1 ? 'Pencereli Tam Ekran' : 'Tam Ekran'})${res.readOnly ? ' · Salt Okunur Kilitli' : ''} kaydedildi!`
+      );
+    } else {
+      setStretchedNotice(res?.error || 'Fortnite INI güncellenemedi.');
+    }
+    setTimeout(() => setStretchedNotice(''), 6000);
+  };
+
+  const handleRestorePoint = async () => {
+    setCreatingRestore(true);
+    const res = await window.shooter3?.createRestorePoint();
+    setCreatingRestore(false);
+    setStretchedNotice(res?.ok ? `Geri Yükleme Noktası oluşturuldu (${res.description})` : 'Geri yükleme iptal edildi.');
+    setTimeout(() => setStretchedNotice(''), 5000);
+  };
 
   const handleCleanCaches = async () => {
     const ids = Object.entries(selectedCaches)
@@ -408,7 +456,125 @@ export const EsportsTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Row 2: System Cache Cleaner */}
+      {/* Row 2: Fortnite Stretched Auto Resolution / Hz Switcher */}
+      <div className="hw-panel rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Monitor className="w-4 h-4 text-[#FF4D2E]" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-[13.5px] font-semibold text-zinc-100">
+                  Oyun Bazlı Otomatik Stretched Çözünürlük (Fortnite 1440×1080)
+                </h2>
+                <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300">
+                  Şu an: {curDisplay ? `${curDisplay.width}×${curDisplay.height} @ ${curDisplay.hz}Hz` : '—'}
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                Fortnite öne geldiğinde ekranı {esports.stretched.gameWidth}×{esports.stretched.gameHeight} @ {esports.stretched.gameHz}Hz stretched yapar; Alt+Tab veya oyundan çıkınca masaüstünü anında {esports.stretched.desktopWidth}×{esports.stretched.desktopHeight} döndürür
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleApplyFortniteStretched}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#FF4D2E] hover:bg-[#ff6247] text-black font-semibold text-[12px] cursor-pointer transition"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Fortnite INI'yi 1440×1080 Kilitle
+            </button>
+            <button
+              onClick={async () => {
+                await window.shooter3?.restoreDesktopDisplay({
+                  width: esports.stretched.desktopWidth,
+                  height: esports.stretched.desktopHeight,
+                  hz: esports.stretched.desktopHz,
+                });
+                checkDisplayModes();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#0a0a0c] hover:bg-[#191920] border border-white/[0.08] text-zinc-300 text-[12px] cursor-pointer transition"
+            >
+              Masaüstüne (1920×1080) Dön
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+          <div className="lg:col-span-5 space-y-2.5">
+            <HwSwitch
+              checked={esports.stretched.enabled}
+              onChange={(enabled) =>
+                onChangeEsports({ ...esports, stretched: { ...esports.stretched, enabled } })
+              }
+              label="Otomatik Çözünürlük Geçişi Aktif"
+              sublabel={`Hedef: ${esports.stretched.targetExe} (Alt+Tab'da masaüstü 1920×1080 kalır)`}
+            />
+            <HwSwitch
+              checked={esports.stretched.windowedFullscreen}
+              onChange={(windowedFullscreen) =>
+                onChangeEsports({ ...esports, stretched: { ...esports.stretched, windowedFullscreen } })
+              }
+              label="Fortnite Pencereli Tam Ekran (Windowed Fullscreen)"
+              sublabel="GameUserSettings.ini içinde PreferredFullscreenMode=1 olarak ayarlanır"
+            />
+            <HwSwitch
+              checked={esports.stretched.lockIniReadOnly}
+              onChange={(lockIniReadOnly) =>
+                onChangeEsports({ ...esports, stretched: { ...esports.stretched, lockIniReadOnly } })
+              }
+              label="INI Dosyasını Salt Okunur Kilitle (Read-Only)"
+              sublabel="Fortnite'ın 1440×1080 çözünürlüğü sıfırlamasını engeller"
+            />
+          </div>
+
+          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {[
+              { label: '1440×1080 (4:3)', w: 1440, h: 1080 },
+              { label: '1720×1080 (Pro)', w: 1720, h: 1080 },
+              { label: '1656×1080', w: 1656, h: 1080 },
+              { label: '1920×1080 (Doğal)', w: 1920, h: 1080 },
+            ].map((pr) => {
+              const active =
+                esports.stretched.gameWidth === pr.w && esports.stretched.gameHeight === pr.h;
+              return (
+                <button
+                  key={pr.label}
+                  onClick={() =>
+                    onChangeEsports({
+                      ...esports,
+                      stretched: { ...esports.stretched, gameWidth: pr.w, gameHeight: pr.h },
+                    })
+                  }
+                  className={`px-3 py-2.5 rounded-xl border text-[11.5px] font-mono transition cursor-pointer ${
+                    active
+                      ? 'bg-[#1d1d23] border-[#FF4D2E] text-white'
+                      : 'bg-[#0a0a0c] border-white/[0.06] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {pr.label}
+                </button>
+              );
+            })}
+            <div className="col-span-2 sm:col-span-4 hw-well rounded-xl px-3.5 py-2.5 flex items-center justify-between text-[11px]">
+              <span className={hasTargetRes ? 'text-emerald-400' : 'text-amber-400'}>
+                {hasTargetRes
+                  ? `✓ ${esports.stretched.gameWidth}×${esports.stretched.gameHeight} monitöründe destekleniyor — anlık geçiş hazır.`
+                  : `⚠ ${esports.stretched.gameWidth}×${esports.stretched.gameHeight} Windows listesinde yok — NVIDIA Denetim Masası → Özelleştir'den ekle.`}
+              </span>
+              <span className="font-mono text-zinc-500">{esports.stretched.gameHz} Hz</span>
+            </div>
+          </div>
+        </div>
+
+        {stretchedNotice && (
+          <div className="rounded-xl px-3.5 py-2.5 bg-emerald-500/10 border border-emerald-500/25 text-[12px] text-emerald-400">
+            {stretchedNotice}
+          </div>
+        )}
+      </div>
+
+      {/* Row 3: System Cache Cleaner */}
       <div className="hw-panel rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -502,6 +668,14 @@ export const EsportsTab: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={handleRestorePoint}
+              disabled={creatingRestore}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0a0a0c] hover:bg-[#191920] border border-white/[0.08] text-emerald-400 text-[12px] cursor-pointer transition"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {creatingRestore ? 'Yedekleniyor...' : 'Geri Yükleme Noktası'}
+            </button>
             <button
               onClick={refreshAll}
               disabled={loadingHealth}

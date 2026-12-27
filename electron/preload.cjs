@@ -51,4 +51,23 @@ contextBridge.exposeInMainWorld('shooter3', {
     ipcRenderer.on('hud:toggled', handler);
     return () => ipcRenderer.removeListener('hud:toggled', handler);
   },
+  // Production & v6.0 System Lab
+  openLogs: () => ipcRenderer.invoke('system:open-logs'),
+  getCurrentDisplay: () => ipcRenderer.invoke('display:get-current'),
+  listDisplayModes: () => ipcRenderer.invoke('display:list-modes'),
+  setDisplayMode: (p) => ipcRenderer.invoke('display:set-mode', p),
+  restoreDesktopDisplay: (fallback) => ipcRenderer.invoke('display:restore-desktop', fallback),
+  applyFortniteStretched: (p) => ipcRenderer.invoke('display:apply-fortnite-stretched', p),
+  getTelemetryHistory: () => ipcRenderer.invoke('system:get-telemetry-history'),
+  getEnergyStats: () => ipcRenderer.invoke('system:get-energy-stats'),
+  setEnergyRate: (rate) => ipcRenderer.invoke('system:set-energy-rate', rate),
+  resetEnergyStats: () => ipcRenderer.invoke('system:reset-energy-stats'),
+  getSmartDisks: () => ipcRenderer.invoke('system:get-smart-disks'),
+  getNetworkMonitor: () => ipcRenderer.invoke('system:network-monitor'),
+  killNetApp: (name) => ipcRenderer.invoke('system:kill-net-app', name),
+  benchmarkDns: () => ipcRenderer.invoke('system:benchmark-dns'),
+  setDns: (p) => ipcRenderer.invoke('system:set-dns', p),
+  listStartupApps: () => ipcRenderer.invoke('system:list-startup'),
+  toggleStartupApp: (p) => ipcRenderer.invoke('system:toggle-startup', p),
+  createRestorePoint: () => ipcRenderer.invoke('system:create-restore-point'),
 });

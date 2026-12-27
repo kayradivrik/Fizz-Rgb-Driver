@@ -241,6 +241,85 @@ export interface HudSettings {
   hotkey: string;
 }
 
+export interface StretchedDisplaySettings {
+  enabled: boolean;
+  targetExe: string; // e.g. 'FortniteClient-Win64-Shipping.exe'
+  gameWidth: number; // 1440
+  gameHeight: number; // 1080
+  gameHz: number; // 180
+  desktopWidth: number; // 1920
+  desktopHeight: number; // 1080
+  desktopHz: number; // 180
+  windowedFullscreen: boolean; // true = Pencereli Tam Ekran
+  lockIniReadOnly: boolean;
+}
+
+export interface TelemetrySample {
+  ts: number;
+  gpuTemp: number;
+  gpuFan: number;
+  gpuPower: number;
+  gpuLoad: number;
+  cpuLoad: number;
+  ramPct: number;
+  sysPower: number;
+}
+
+export interface EnergyStats {
+  ratePerKwh: number;
+  liveSystemW: number;
+  liveGpuW: number;
+  sessionWh: number;
+  todayKwh: number;
+  todayCost: number;
+  monthKwh: number;
+  monthCost: number;
+  projectedMonthKwh: number;
+  projectedMonthCost: number;
+}
+
+export interface SmartDiskInfo {
+  name: string;
+  media: string;
+  bus: string;
+  health: string;
+  sizeGb: number;
+  tempC: number | null;
+  tempMaxC: number | null;
+  wearPct: number | null;
+  powerOnHours: number | null;
+  readErrors: number;
+  writeErrors: number;
+}
+
+export interface NetworkMonitorReport {
+  adapter: string;
+  downMbps: number;
+  upMbps: number;
+  apps: { name: string; conns: number; ioKbps: number; memMb: number }[];
+}
+
+export interface DnsBenchmarkReport {
+  adapter: string;
+  currentDns: string[];
+  providers: {
+    id: string;
+    name: string;
+    primary: string;
+    secondary: string;
+    note: string;
+    avgMs: number | null;
+    minMs: number | null;
+  }[];
+}
+
+export interface StartupItem {
+  name: string;
+  command: string;
+  scope: 'user' | 'system';
+  enabled: boolean;
+}
+
 export interface EsportsSettings {
   enabled: boolean;
   autoOnGame: boolean;
@@ -249,6 +328,7 @@ export interface EsportsSettings {
   staticK617InGame: boolean;
   gameExes: string[];
   hud: HudSettings;
+  stretched: StretchedDisplaySettings;
 }
 
 export interface K617HotkeyBind {
@@ -324,6 +404,7 @@ export interface AppConfig {
 export type TabId =
   | 'home'
   | 'esports'
+  | 'system_lab'
   | 'zen'
   | 'tester'
   | 'tuning'
@@ -380,6 +461,24 @@ declare global {
       configureHud: (cfg: Partial<HudSettings>) => Promise<HudSettings>;
       getHudConfig: () => Promise<HudSettings>;
       onHudToggled: (cb: (enabled: boolean) => void) => () => void;
+      openLogs: () => Promise<boolean>;
+      getCurrentDisplay: () => Promise<{ ok: boolean; width?: number; height?: number; hz?: number }>;
+      listDisplayModes: () => Promise<{ width: number; height: number; hz: number }[]>;
+      setDisplayMode: (p: { width: number; height: number; hz?: number; isStretched?: boolean }) => Promise<{ ok: boolean; error?: string; width?: number; height?: number; hz?: number }>;
+      restoreDesktopDisplay: (fallback?: { width: number; height: number; hz?: number }) => Promise<{ ok: boolean; error?: string }>;
+      applyFortniteStretched: (p: { width: number; height: number; windowedFullscreen: boolean; lockReadOnly: boolean }) => Promise<{ ok: boolean; error?: string; width?: number; height?: number; mode?: number; readOnly?: boolean }>;
+      getTelemetryHistory: () => Promise<TelemetrySample[]>;
+      getEnergyStats: () => Promise<EnergyStats>;
+      setEnergyRate: (rate: number) => Promise<number>;
+      resetEnergyStats: () => Promise<boolean>;
+      getSmartDisks: () => Promise<SmartDiskInfo[]>;
+      getNetworkMonitor: () => Promise<NetworkMonitorReport>;
+      killNetApp: (name: string) => Promise<{ ok: boolean; error?: string }>;
+      benchmarkDns: () => Promise<DnsBenchmarkReport>;
+      setDns: (p: { servers: string[] | 'dhcp' }) => Promise<{ ok: boolean; adapter?: string; error?: string }>;
+      listStartupApps: () => Promise<StartupItem[]>;
+      toggleStartupApp: (p: { name: string; enable: boolean }) => Promise<{ ok: boolean }>;
+      createRestorePoint: () => Promise<{ ok: boolean; description?: string; error?: string }>;
     };
   }
 }
